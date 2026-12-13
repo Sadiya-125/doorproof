@@ -18,13 +18,16 @@ export function riderRisk(d: Core): RiderRisk[] {
     for (let i = 1; i < atts.length; i++) if (+new Date(atts[i].createdAt) - +new Date(atts[i - 1].createdAt) < 120_000) bursts++;
     const custIds = new Set(atts.map((a) => ship.get(a.shipmentId)?.customerId));
     const disputes = [...custIds].reduce((s, id) => s + (cust.get(id ?? "")?.disputes ?? 0), 0);
+    const undel = atts.filter((a) => a.claimedStatus === "UNDELIVERED");
+    const undelNoCall = undel.filter((a) => !a.callId).length;
     const share = atts.length ? deviated / atts.length : 0;
     const factors: Factor[] = [
-      { label: "Repeated failed or unverified attempts", points: Math.min(30, nonGreen * 6), max: 30, detail: `${nonGreen} of ${atts.length} attempts were not GREEN` },
-      { label: "Route deviation at submission", points: Math.round(30 * share), max: 30, detail: `${deviated} submissions more than 500 m from the address (${Math.round(share * 100)}%)` },
+      { label: "Repeated failed or unverified attempts", points: Math.min(25, nonGreen * 5), max: 25, detail: `${nonGreen} of ${atts.length} attempts were not GREEN` },
+      { label: "Route deviation at submission", points: Math.round(25 * share), max: 25, detail: `${deviated} submissions more than 500 m from the address (${Math.round(share * 100)}%)` },
+      { label: "Undelivered without a call", points: Math.min(15, undelNoCall * 8), max: 15, detail: `${undelNoCall} of ${undel.length} Undelivered statuses had no masked call` },
       { label: "Suspicious delivery timing", points: Math.min(15, late * 5), max: 15, detail: `${late} submissions between 22:00 and 06:00 IST` },
       { label: "Unusual submission bursts", points: Math.min(10, bursts * 5), max: 10, detail: `${bursts} statuses submitted under 2 minutes apart` },
-      { label: "Customer dispute exposure", points: Math.min(15, disputes * 3), max: 15, detail: `${disputes} historical disputes across customers served` },
+      { label: "Customer dispute exposure", points: Math.min(10, disputes * 2), max: 10, detail: `${disputes} historical disputes across customers served` },
     ];
     const score = Math.min(100, factors.reduce((s, f) => s + f.points, 0));
     return { id: r.id, name: r.name, hub: r.hub, score, band: (score >= 50 ? "HIGH" : score >= 25 ? "ELEVATED" : "LOW") as RiderRisk["band"], factors, attempts: atts.length };

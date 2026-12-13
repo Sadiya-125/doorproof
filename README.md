@@ -1,72 +1,66 @@
-# DoorProof
+# DoorProof for Blue Dart
 
 > Every delivery status gets checked at the door, before it's saved.
 
-DoorProof is a verification layer that sits between a rider's "Delivered" tap and the official shipment tracking system. Each claim is scored by an explainable risk engine and gets one of three decisions:
+Blue Dart takes about 40,000 complaint calls a month, and roughly half of them start with a wrong "Delivered" or "Undelivered" status. DoorProof sits between the rider's tap and the tracking system. Each status is scored by an explainable risk engine and gets one of three decisions:
 
-| Decision | Meaning | What happens to the official status |
+| Decision | Meaning | What happens to the tracking status |
 | --- | --- | --- |
-| GREEN | Verified at the door (geofence, OTP, photo) | Updated to `DELIVERED` |
-| AMBER | Uncertain | Unchanged; customer asked to confirm on WhatsApp |
-| RED | Suspicious | Unchanged; case opened in the Fraud Investigation Centre |
+| GREEN | Verified at the door | Saved as claimed (`DELIVERED` or `UNDELIVERED`), no extra step for anyone |
+| AMBER | Uncertain | Held; the customer is asked YES or NO on WhatsApp |
+| RED | Suspicious | Held; an exception opens for a supervisor |
 
-## Modules
+## What is checked
 
-- **Operations Control Tower** (`/`): KPIs, risk distribution, 7-day activity, rider performance, fraud alerts, searchable shipments. All figures come from the database.
-- **Shipments** (`/shipments`, `/shipments/[id]`): official status vs DoorProof verification overlay, evidence, timeline, comms.
-- **Rider Simulator** (`/rider`): pick a shipment, simulate location (labelled simulated), OTP, photo; GREEN/AMBER/RED presets; live verdict with score, checks, reasons, next action and the TrustTrace hash.
-- **Verification Centre** (`/verification`): every decision; AMBER claims awaiting customer WhatsApp confirmation.
-- **Fraud Investigation Centre** (`/investigations`): queue, evidence viewer, history, approve / reject / request reverification. Every action updates the DB and appends a ledger event.
-- **TrustTrace** (`/trusttrace`): SHA-256 hash-chained evidence ledger with a server-side integrity check and an admin-only integrity test.
-- **Predictive Delivery Intelligence** (`/predictive`): deterministic weighted model (failed attempts, route deviation, timing, submission bursts, dispute exposure) plus rider/customer relationship analysis. Not a trained ML model.
-- **Settings** (`/settings`): integration status, access role (when Clerk is not configured), dataset reset.
+- **Location**: distance from the consignee's address against a 150 m geofence (rider location is simulated in this build).
+- **Proof**: customer OTP plus a photo or signature for Delivered; a doorstep photo for Undelivered.
+- **Contact attempt**: an Undelivered status needs a masked call to the customer first. No call, a call over 30 minutes before, a call cut after a few seconds, or a call the customer answered all count against it.
+- **Customer confirmation**: WhatsApp YES or NO, applied automatically through the Twilio webhook.
+- **Behaviour flags**: off-hours statuses, bulk-marking bursts, rider history, customer complaint history, repeat attempts.
 
-## Risk model (`src/lib/risk.ts`)
+The scoring is a transparent weighted rule model (`src/lib/risk.ts`). It is not a trained ML model.
 
-Points: geofence (0 / 20 / 35 / 55 by distance), OTP (0 verified, 25 missing, 40 mismatch), photo missing 15, off-hours 10, submission burst 10, rider RED history 10, customer disputes 5, repeated attempts 5. Score is clamped to 0..100. `>= 60` RED, `>= 30` AMBER, otherwise GREEN. Hard rules: more than 1 km away is always RED; GREEN requires a verified OTP.
+## Screens
 
-## TrustTrace (`src/lib/chain.ts`, `src/lib/ledger.ts`)
-
-Each event payload (shipment, rider, timestamp, location, distance, OTP result, photo SHA-256 reference, risk score, decision, explanation, status before/after) is canonicalised (sorted-key JSON) and hashed as `sha256(prev_hash | payload)`. Verification recomputes every hash and link from the genesis hash.
-
-## Stack
-
-Next.js 16 (App Router, Route Handlers, `proxy.ts`), React 19, TypeScript, Tailwind CSS v4, shadcn-style UI components (hand-written in `src/components/ui` because the shadcn registry was unreachable from the build environment), Drizzle ORM, Neon Postgres, Clerk, Recharts, Lucide, Zod. Twilio is called over its REST API with `fetch`.
+- **Control Tower** (`/`): Complaint Shield (wrong statuses stopped, share verified with zero extra steps, and a network projection of complaint calls avoided under a catch-rate assumption you set), KPIs, network map, decision charts, latest held statuses.
+- **Shipments** (`/shipments`, `/shipments/[id]`): tracking status next to DoorProof's verification, evidence, map and radar, masked calls, timeline, messages.
+- **Rider App** (`/rider`): five one-tap scenarios, map with geofence, Delivered or Undelivered, OTP, photo or signature, masked call, live verdict with the doorstep radar.
+- **Exceptions** (`/investigations`): held statuses for a supervisor and checks awaiting a customer reply, in one place. Refreshes itself so WhatsApp replies appear live.
+- **TrustTrace** (`/trusttrace`): SHA-256 hash-chained ledger of every status, call, reply and decision, with an integrity check.
+- **Insights** (`/insights`): rider risk factors (including Undelivered without a call) and rider-customer pairs worth a look.
+- **Settings** (`/settings`): integration status, access role when Clerk is not configured, dataset reset.
 
 ## Running locally
 
 ```bash
 npm install
-cp .env.example .env.local   # optional: fill in what you have
+cp .env.example .env.local   # fill in what you have
 npm run dev
 ```
 
-With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates the schema and seeds a synthetic reference dataset automatically. Seeded records use stable IDs (`inv_seed0001`, ...), so links to them work on every server instance; records you create are only durable with Neon.
+With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates the schema and seeds a synthetic dataset (3 hubs, 10 riders, 30 customers, 50 shipments). Seeded records use stable IDs, so links to them work on every server instance. Records you create are only durable with Neon.
 
-### Neon
+`npm run smoke` runs a headless test of every Delivered and Undelivered path plus ledger tamper detection.
 
-Set `DATABASE_URL`. On first request DoorProof applies the idempotent schema (`src/lib/db/ddl.ts`, generated from `drizzle/0000_init.sql`) and seeds if `shipments` is empty. You can also use `npx drizzle-kit migrate`.
+## Integrations
 
-### Clerk
+**Neon.** Set `DATABASE_URL`. The schema is applied and seeded on first request.
 
-Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. All routes then require sign-in and the role switcher is disabled. Set `publicMetadata.role` on users to `admin`, `supervisor` or `rider` (default `admin`).
+**Clerk.** Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. All routes then require sign-in; set `publicMetadata.role` to `admin`, `supervisor` or `rider`.
 
-### Twilio
+**Twilio WhatsApp.** Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER` (the sandbox number is `+14155238886`). In the Twilio console, set the sandbox's "When a message comes in" URL to `https://<your-domain>/api/twilio/whatsapp` (POST). Requests are checked against `X-Twilio-Signature`. Because the customers are synthetic, set `TWILIO_TEST_RECIPIENT` to your own WhatsApp number after joining the sandbox: outgoing questions go there, and your YES or NO answers the latest pending check. The sandbox only delivers to numbers that joined it, and free-form messages only within 24 hours of your last message to it.
 
-Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER`. Otherwise messages are simulated and logged with mode `simulated`.
+**Twilio masked calls.** Set `TWILIO_VOICE_NUMBER`. The call goes from that number, so the customer never sees the rider's phone, and the outcome arrives on `/api/twilio/call-status`. Without it, the rider picks the call outcome and it is stored as simulated.
 
-## Walkthrough (the RED workflow)
+**Maps.** `NEXT_PUBLIC_MAPTILER_KEY` (MapLibre with MapTiler streets and satellite tiles) and `NEXT_PUBLIC_LOCATIONIQ_API_KEY` (address search and the "near" address under the rider pin). These are browser keys; restrict them to your domain in each dashboard. Without a MapTiler key the map falls back to OpenStreetMap tiles.
 
-1. Overview, then pick a shipment and click **Simulate**.
-2. Click **1.8 km, no OTP**, then **Submit "Delivered" status**.
-3. Verdict: RED, score about 80 to 95, official status **unchanged** (`OUT_FOR_DELIVERY`).
-4. **Open investigation**: review evidence, then **Request reverification** or **Approve / Reject**.
-5. **TrustTrace**: verify integrity (intact). As admin, run the integrity test on a record, verify again (broken at that record), then restore.
+## Theme
+
+Blue Dart blue `#065DAC` and green `#33A44C` (from public logo colour references: logotyp.us and whatthelogo.com). They are set once in `src/app/globals.css`; amber and red appear only as risk colours.
 
 ## Honesty notes
 
-- All data is synthetic. Rider locations are simulated, never real GPS.
+- All people, phones and addresses are synthetic. Rider locations are simulated, never real GPS.
 - Without Clerk keys there is no sign-in; the role switcher is not authentication.
 - The embedded database is per server instance and resets on cold start; use Neon for real persistence.
-
-`npx tsx scripts/check-core.ts` runs a headless smoke test of the GREEN/AMBER/RED workflow and chain tamper detection.
+- The Complaint Shield projection multiplies the problem statement's figures by an assumed catch rate. It is not a measured result.

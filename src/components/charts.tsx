@@ -1,7 +1,7 @@
 "use client";
 import { ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 
-const C = { GREEN: "#10b981", AMBER: "#f59e0b", RED: "#ef4444" };
+const C = { GREEN: "#33a44c", AMBER: "#f59e0b", RED: "#dc2626" };
 const tip = { contentStyle: { borderRadius: 8, border: "1px solid #e2e8f0", fontSize: 12 } };
 
 export function RiskDonut({ data }: { data: { name: "GREEN" | "AMBER" | "RED"; value: number }[] }) {

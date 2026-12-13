@@ -1,6 +1,15 @@
 @import "tailwindcss";
 
+/*
+ * Blue Dart palette. Brand blue #065DAC and brand green #33A44C
+ * (sources: logotyp.us/logo/blue-dart, whatthelogo.com/logo/blue-dart-express).
+ * The blue and emerald scales are remapped to these, so every blue-* and emerald-* utility is on brand.
+ * Amber and red remain only as functional risk colours.
+ */
 :root {
+  --bd-blue: #065dac;
+  --bd-blue-deep: #032e56;
+  --bd-green: #33a44c;
   --font-display-stack: var(--font-bricolage), "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-body-stack: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -10,12 +19,46 @@
   --font-display: var(--font-display-stack);
 }
 
+@theme {
+  --color-blue-50: #eaf2fb;
+  --color-blue-100: #d0e2f5;
+  --color-blue-200: #a3c5eb;
+  --color-blue-300: #6ea2dc;
+  --color-blue-400: #3a7fca;
+  --color-blue-500: #1468b8;
+  --color-blue-600: #065dac;
+  --color-blue-700: #054d8f;
+  --color-blue-800: #043d72;
+  --color-blue-900: #032e56;
+  --color-blue-950: #021f3b;
+  --color-emerald-50: #edf8ef;
+  --color-emerald-100: #d3eed8;
+  --color-emerald-200: #a8dcb2;
+  --color-emerald-300: #74c585;
+  --color-emerald-400: #4fb463;
+  --color-emerald-500: #33a44c;
+  --color-emerald-600: #2b8c41;
+  --color-emerald-700: #237335;
+  --color-emerald-800: #1b5a2a;
+  --color-emerald-900: #14431f;
+  --color-emerald-950: #0c2913;
+}
+
 body {
-  background: #f6f7f9;
-  color: #0f172a;
+  background: #f4f7fb;
+  color: #0f1e33;
   font-family: var(--font-body-stack);
 }
 
 @keyframes dp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .dp-rise { animation: dp-rise 320ms ease-out both; }
-@media (prefers-reduced-motion: reduce) { .dp-rise { animation: none; } }
+
+/* Doorstep radar sweep and pulse */
+@keyframes dp-sweep { to { transform: rotate(360deg); } }
+.dp-sweep { transform-origin: 50% 50%; animation: dp-sweep 3.2s linear infinite; }
+@keyframes dp-ping { 0% { r: 3; opacity: .9; } 100% { r: 11; opacity: 0; } }
+.dp-ping { animation: dp-ping 1.6s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-rise, .dp-sweep, .dp-ping { animation: none; }
+}

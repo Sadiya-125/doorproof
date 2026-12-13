@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
-import { clerkMiddleware } from "@clerk/nextjs/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 const clerkOn = !!(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY);
-const clerk = clerkMiddleware(async (auth) => { await auth.protect(); });
+// Twilio webhooks authenticate with X-Twilio-Signature instead of a user session.
+const isWebhook = createRouteMatcher(["/api/twilio/(.*)"]);
+const clerk = clerkMiddleware(async (auth, req) => { if (!isWebhook(req)) await auth.protect(); });
 
 // With Clerk keys: every page and API route requires sign-in (roles enforced server-side).
 // Without keys: local role mode, role chosen in Settings; API routes still enforce role.

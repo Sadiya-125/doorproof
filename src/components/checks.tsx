@@ -14,7 +14,7 @@ export function ChecksList({ checks }: { checks: Check[] }) {
   );
 }
 export function ScoreGauge({ score, decision }: { score: number; decision: string }) {
-  const color = decision === "GREEN" ? "#10b981" : decision === "AMBER" ? "#f59e0b" : "#ef4444";
+  const color = decision === "GREEN" ? "#33a44c" : decision === "AMBER" ? "#f59e0b" : "#ef4444";
   return (
     <div className="relative size-28" role="img" aria-label={`Risk score ${score} of 100`}>
       <svg viewBox="0 0 36 36" className="size-28 -rotate-90"><circle cx="18" cy="18" r="15.9" fill="none" stroke="#e2e8f0" strokeWidth="3" /><circle cx="18" cy="18" r="15.9" fill="none" stroke={color} strokeWidth="3" strokeDasharray={`${score} 100`} strokeLinecap="round" /></svg>
