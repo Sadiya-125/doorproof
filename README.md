@@ -24,7 +24,7 @@ The scoring is a transparent weighted rule model (`src/lib/risk.ts`). It is not 
 
 - **Control Tower** (`/`): Complaint Shield (wrong statuses stopped, share verified with zero extra steps, and a network projection of complaint calls avoided under a catch-rate assumption you set), KPIs, network map, decision charts, latest held statuses.
 - **Shipments** (`/shipments`, `/shipments/[id]`): tracking status next to DoorProof's verification, evidence, map and radar, masked calls, timeline, messages.
-- **Rider App** (`/rider`): five one-tap scenarios, map with geofence, Delivered or Undelivered, OTP, photo or signature, masked call, live verdict with the doorstep radar.
+- **Rider App** (`/rider`): five one-tap test cases, map with geofence, the rider's real device GPS ("Use my GPS") or a labelled test position, Delivered or Undelivered, an OTP sent to the customer on WhatsApp, a photo or signature, masked call, and the live verdict with the doorstep radar.
 - **Exceptions** (`/investigations`): held statuses for a supervisor and checks awaiting a customer reply, in one place. Refreshes itself so WhatsApp replies appear live.
 - **TrustTrace** (`/trusttrace`): SHA-256 hash-chained ledger of every status, call, reply and decision, with an integrity check.
 - **Insights** (`/insights`): rider risk factors (including Undelivered without a call) and rider-customer pairs worth a look.
@@ -44,7 +44,7 @@ With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates
 
 ## Integrations
 
-**Neon.** Set `DATABASE_URL`. The schema is applied and seeded on first request.
+**Neon.** Set `DATABASE_URL`. The schema is applied and seeded on first request. The seed is versioned (`SEED_VERSION` in `src/lib/db/index.ts`, stored in `app_meta`): bumping it wipes every table and reseeds on the next request, including records created in the app.
 
 **Clerk.** Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. All routes then require sign-in; set `publicMetadata.role` to `admin`, `supervisor` or `rider`.
 
@@ -60,7 +60,8 @@ Blue Dart blue `#065DAC` and green `#33A44C` (from public logo colour references
 
 ## Honesty notes
 
-- All people, phones and addresses are synthetic. Rider locations are simulated, never real GPS.
+- Seeded people, phones and addresses are synthetic. Seeded rider locations and the preset positions are simulated and labelled so; "Use my GPS" records the device location and is labelled Device GPS. Seeded proofs are stored as SHA-256 fingerprints only.
+- With `TWILIO_TEST_RECIPIENT` set, every WhatsApp message for a seeded customer (OTP, confirmation question, notices) goes to that number, and replies from it answer the latest pending check.
 - Without Clerk keys there is no sign-in; the role switcher is not authentication.
 - The embedded database is per server instance and resets on cold start; use Neon for real persistence.
 - The Complaint Shield projection multiplies the problem statement's figures by an assumed catch rate. It is not a measured result.
