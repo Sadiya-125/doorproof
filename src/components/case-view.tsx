@@ -1,0 +1,116 @@
+import Link from "next/link";
+import { MapPin, Phone, User, MessageSquare, Hash } from "lucide-react";
+import type { loadShipmentDetail } from "@/lib/data";
+import type { Check } from "@/lib/risk";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { DecisionBadge, InvBadge, StatusBadge, VerificationBadge } from "@/components/status";
+import { ChecksList, ScoreGauge } from "@/components/checks";
+import { InvestigationActions } from "@/components/investigation-actions";
+import { buttonVariants } from "@/components/ui/button";
+import { fmtDist, fmtInr, fmtTime } from "@/lib/utils";
+
+type Detail = NonNullable<Awaited<ReturnType<typeof loadShipmentDetail>>>;
+
+export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focusInvestigationId?: string; canAct: boolean }) {
+  const inv = d.investigations.find((i) => i.id === focusInvestigationId) ?? d.investigations[0];
+  const focusAttempt = inv ? d.attempts.find((a) => a.id === inv.attemptId) : d.attempts[0];
+  const focusVer = focusAttempt ? d.verifications.find((v) => v.attemptId === focusAttempt.id) : undefined;
+  const open = inv && (inv.status === "OPEN" || inv.status === "REVERIFY_REQUESTED");
+  return (
+    <div className="dp-rise space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="font-display text-2xl font-semibold">{d.shipment.id}</h1>
+        <span className="text-sm text-slate-500">{d.shipment.awb}</span>
+        <StatusBadge s={d.shipment.status} /><VerificationBadge s={d.shipment.verificationState} />
+        {inv ? <InvBadge s={inv.status} /> : null}
+        <div className="ml-auto flex gap-2">
+          {d.shipment.status !== "DELIVERED" ? <Link href={`/rider?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Open in Rider Simulator</Link> : null}
+          <Link href={`/trusttrace?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>View TrustTrace</Link>
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card><CardHeader><CardTitle>Shipment and parties</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="text-slate-500">{d.shipment.description} · {fmtInr(d.shipment.valueInr)}</div>
+            <div className="flex gap-2"><User className="mt-0.5 size-4 text-slate-400" /><div><div className="font-medium">{d.customer.name}</div><div className="text-xs text-slate-500">Customer · {d.customer.disputes} past disputes</div></div></div>
+            <div className="flex gap-2"><MapPin className="mt-0.5 size-4 text-slate-400" /><div className="text-slate-700">{d.customer.address}<div className="text-xs text-slate-500">{d.customer.lat.toFixed(5)}, {d.customer.lng.toFixed(5)}</div></div></div>
+            <div className="flex gap-2"><Phone className="mt-0.5 size-4 text-slate-400" /><span>{d.customer.phone} <span className="text-xs text-slate-400">(synthetic)</span></span></div>
+            <div className="border-t border-slate-100 pt-2"><span className="font-medium">{d.rider.name}</span> <span className="text-xs text-slate-500">({d.rider.id}, {d.rider.vehicle}, {d.rider.hub})</span></div>
+          </CardContent></Card>
+
+        <Card className="lg:col-span-2"><CardHeader><CardTitle>Evidence under review</CardTitle><CardDescription>{focusAttempt ? `Attempt ${focusAttempt.id} · ${fmtTime(focusAttempt.createdAt)}` : "No delivery attempts yet"}</CardDescription></CardHeader>
+          <CardContent>
+            {focusAttempt && focusVer ? (
+              <div className="grid gap-4 md:grid-cols-[auto_1fr]">
+                <div className="flex flex-col items-center gap-3">
+                  <ScoreGauge score={focusVer.riskScore} decision={focusVer.decision} />
+                  <DecisionBadge d={focusVer.decision} />
+                  {focusAttempt.photoData ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={focusAttempt.photoData} alt="Delivery photo evidence" className="h-28 w-40 rounded-md border object-cover" />
+                  ) : <div className="grid h-28 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
+                  <div className="max-w-40 break-all text-[10px] text-slate-400">{focusAttempt.photoRef ?? ""}</div>
+                </div>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-3 gap-2 text-sm">
+                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance (simulated)</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Customer confirmation</div><div className="font-semibold">{focusVer.customerConfirmation.replaceAll("_", " ")}</div></div>
+                  </div>
+                  <ChecksList checks={focusVer.checks as Check[]} />
+                  <p className="rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700"><strong>Next action: </strong>{focusVer.nextAction}</p>
+                </div>
+              </div>
+            ) : <p className="text-sm text-slate-500">Nothing to review.</p>}
+          </CardContent></Card>
+      </div>
+
+      {inv ? (
+        <Card><CardHeader><CardTitle>Supervisor decision</CardTitle><CardDescription>Every action updates the shipment, the investigation and the TrustTrace ledger.</CardDescription></CardHeader>
+          <CardContent>
+            {open ? (canAct ? <InvestigationActions id={inv.id} /> : <p className="text-sm text-slate-500">Switch to the Supervisor or Administrator role in Settings to act on this case.</p>)
+              : <p className="text-sm text-slate-700">Closed as <InvBadge s={inv.status} /> by {inv.resolvedBy}{inv.resolution ? `: ${inv.resolution}` : ""}</p>}
+            {inv.status === "REVERIFY_REQUESTED" ? <p className="mt-2 text-xs text-violet-700">Re-verification requested. The rider can submit a new attempt from the Rider Simulator; the case stays open until a supervisor closes it.</p> : null}
+          </CardContent></Card>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card><CardHeader><CardTitle>Investigation timeline</CardTitle><CardDescription>Hash-chained TrustTrace events for this shipment</CardDescription></CardHeader>
+          <CardContent>
+            <ol className="relative space-y-3 border-l border-slate-200 pl-4">
+              {d.events.map((e) => {
+                const p = e.payload as Record<string, unknown>;
+                return (
+                  <li key={e.seq} className="relative">
+                    <span className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ${p.decision === "RED" ? "bg-red-500" : p.decision === "AMBER" ? "bg-amber-500" : p.decision === "GREEN" ? "bg-emerald-500" : "bg-slate-400"}`} />
+                    <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{e.eventType.replaceAll("_", " ")}</span>{typeof p.decision === "string" ? <DecisionBadge d={p.decision} /> : null}<span className="text-xs text-slate-500">{fmtTime(e.createdAt)} · {e.actor}</span></div>
+                    {typeof p.explanation === "string" ? <div className="text-xs text-slate-500">{p.explanation}</div> : null}
+                    {typeof p.note === "string" ? <div className="text-xs text-slate-500">Note: {p.note}</div> : null}
+                    <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-slate-400"><Hash className="size-3" />#{e.seq} {e.hash.slice(0, 20)}…</div>
+                  </li>
+                );
+              })}
+              {d.events.length === 0 ? <li className="text-sm text-slate-500">No events yet.</li> : null}
+            </ol>
+          </CardContent></Card>
+        <div className="space-y-4">
+          <Card><CardHeader><CardTitle>Verification history</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {d.verifications.map((v) => {
+                const a = d.attempts.find((x) => x.id === v.attemptId);
+                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a ? fmtDist(a.distanceM) : ""} · OTP {a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"} · photo {a?.photoRef ? "yes" : "no"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
+              })}
+              {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
+            </CardContent></Card>
+          <Card><CardHeader><CardTitle>Communication log</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span></div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
+              {d.comms.length === 0 ? <p className="text-sm text-slate-500">No messages.</p> : null}
+            </CardContent></Card>
+        </div>
+      </div>
+    </div>
+  );
+}

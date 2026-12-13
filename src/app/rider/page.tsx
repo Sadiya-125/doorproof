@@ -1,0 +1,23 @@
+import { loadCore } from "@/lib/data";
+import { getSession } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
+import { RiderSimulator, type SimShipment } from "@/components/rider-simulator";
+export const dynamic = "force-dynamic";
+
+export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
+  const sp = await searchParams;
+  const [d, s] = await Promise.all([loadCore(), getSession()]);
+  const cust = new Map(d.customers.map((c) => [c.id, c]));
+  const rid = new Map(d.riders.map((r) => [r.id, r]));
+  const list: SimShipment[] = d.shipments.filter((x) => x.status !== "DELIVERED").map((x) => {
+    const c = cust.get(x.customerId)!; const r = rid.get(x.riderId)!;
+    return { id: x.id, awb: x.awb, description: x.description, status: x.status, verificationState: x.verificationState, customer: c.name, phone: c.phone, address: c.address, lat: c.lat, lng: c.lng, rider: r.name, riderId: r.id, hub: x.hub };
+  });
+  const initial = typeof sp.shipment === "string" ? sp.shipment : undefined;
+  return (
+    <div className="dp-rise">
+      <PageHeader title="Rider Delivery Simulator" subtitle="Submit a delivery claim as a rider would. DoorProof scores it before anything reaches the official tracking status. Location here is simulated, not real GPS." />
+      <RiderSimulator shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} />
+    </div>
+  );
+}
