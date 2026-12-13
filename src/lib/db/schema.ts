@@ -122,13 +122,13 @@ export const communicationLogs = pgTable("communication_logs", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("comm_shipment_idx").on(t.shipmentId)]);
 
-// Masked rider-to-customer calls. Used to validate that a genuine contact attempt preceded an UNDELIVERED status.
+// Doorstep contact attempts (WhatsApp "at your door" messages; columns kept from the call-log design: masked_number holds the channel, talk_seconds the reply delay). Validates that a genuine contact attempt preceded an UNDELIVERED status.
 export const callLogs = pgTable("call_logs", {
   id: text("id").primaryKey(),
   shipmentId: text("shipment_id").notNull().references(() => shipments.id),
   riderId: text("rider_id").notNull().references(() => riders.id),
   maskedNumber: text("masked_number").notNull(),
-  outcome: text("outcome").notNull(), // answered | no_answer | busy | failed | initiated
+  outcome: text("outcome").notNull(), // sent | replied | failed
   ringSeconds: integer("ring_seconds").notNull().default(0),
   talkSeconds: integer("talk_seconds").notNull().default(0),
   mode: text("mode").notNull(), // live | simulated

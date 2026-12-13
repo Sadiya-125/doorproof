@@ -41,12 +41,12 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const [{ reds }] = await db.select({ reds: count() }).from(verificationResults).innerJoin(deliveryAttempts, eq(deliveryAttempts.id, verificationResults.attemptId)).where(and(eq(deliveryAttempts.riderId, s.riderId), eq(verificationResults.decision, "RED")));
   const [{ prior }] = await db.select({ prior: count() }).from(deliveryAttempts).where(eq(deliveryAttempts.shipmentId, s.id));
 
-  // Latest masked call placed for this shipment by this rider in the last hour.
+  // Latest doorstep WhatsApp sent for this shipment by this rider in the last hour.
   const [lastCall] = await db.select().from(callLogs).where(and(eq(callLogs.shipmentId, s.id), eq(callLogs.riderId, s.riderId))).orderBy(desc(callLogs.createdAt)).limit(1);
   let call: CallEvidence | null = null;
   if (lastCall) {
-    const minutesBefore = Math.max(0, Math.round((at.getTime() - new Date(lastCall.createdAt).getTime()) / 60000));
-    if (minutesBefore <= 60) call = { outcome: lastCall.outcome, ringSeconds: lastCall.ringSeconds, talkSeconds: lastCall.talkSeconds, minutesBefore };
+    const secondsBefore = Math.max(0, Math.round((at.getTime() - new Date(lastCall.createdAt).getTime()) / 1000));
+    if (secondsBefore <= 3600) call = { outcome: lastCall.outcome, secondsBefore, replySeconds: lastCall.talkSeconds };
   }
 
   const secondsSince = lastByRider ? Math.round((at.getTime() - new Date(lastByRider.createdAt).getTime()) / 1000) : null;

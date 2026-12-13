@@ -14,7 +14,7 @@ Blue Dart takes about 40,000 complaint calls a month, and roughly half of them s
 
 - **Location**: distance from the consignee's address against a 150 m geofence (rider location is simulated in this build).
 - **Proof**: customer OTP plus a photo or signature for Delivered; a doorstep photo for Undelivered.
-- **Contact attempt**: an Undelivered status needs a masked call to the customer first. No call, a call over 30 minutes before, a call cut after a few seconds, or a call the customer answered all count against it.
+- **Contact attempt**: before an Undelivered status, the rider app sends the customer a WhatsApp saying the delivery partner is at the door. No message, a message over 30 minutes earlier, a status less than a minute after it, or a customer reply (they were reachable) all count against the status.
 - **Customer confirmation**: WhatsApp YES or NO, applied automatically through the Twilio webhook.
 - **Behaviour flags**: off-hours statuses, bulk-marking bursts, rider history, customer complaint history, repeat attempts.
 
@@ -23,8 +23,8 @@ The scoring is a transparent weighted rule model (`src/lib/risk.ts`). It is not 
 ## Screens
 
 - **Control Tower** (`/`): Complaint Shield (wrong statuses stopped, share verified with zero extra steps, and a network projection of complaint calls avoided under a catch-rate assumption you set), KPIs, network map, decision charts, latest held statuses.
-- **Shipments** (`/shipments`, `/shipments/[id]`): tracking status next to DoorProof's verification, evidence, map and radar, masked calls, timeline, messages.
-- **Rider App** (`/rider`): five one-tap test cases, map with geofence, the rider's real device GPS ("Use my GPS") or a labelled test position, Delivered or Undelivered, an OTP sent to the customer on WhatsApp, a photo or signature, masked call, and the live verdict with the doorstep radar.
+- **Shipments** (`/shipments`, `/shipments/[id]`): tracking status next to DoorProof's verification, evidence, map and radar, doorstep contact, timeline, messages.
+- **Rider App** (`/rider`): five one-tap test cases, map with geofence, the rider's real device GPS ("Use my GPS") or a labelled test position, Delivered or Undelivered, an OTP sent to the customer on WhatsApp, a photo or signature, the doorstep WhatsApp, and the live verdict with the doorstep radar.
 - **Exceptions** (`/investigations`): held statuses for a supervisor and checks awaiting a customer reply, in one place. Refreshes itself so WhatsApp replies appear live.
 - **TrustTrace** (`/trusttrace`): SHA-256 hash-chained ledger of every status, call, reply and decision, with an integrity check.
 - **Insights** (`/insights`): rider risk factors (including Undelivered without a call) and rider-customer pairs worth a look.
@@ -50,7 +50,6 @@ With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates
 
 **Twilio WhatsApp.** Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER` (the sandbox number is `+14155238886`). In the Twilio console, set the sandbox's "When a message comes in" URL to `https://<your-domain>/api/twilio/whatsapp` (POST). Requests are checked against `X-Twilio-Signature`. Because the customers are synthetic, set `TWILIO_TEST_RECIPIENT` to your own WhatsApp number after joining the sandbox: outgoing questions go there, and your YES or NO answers the latest pending check. The sandbox only delivers to numbers that joined it, and free-form messages only within 24 hours of your last message to it.
 
-**Twilio masked calls.** Set `TWILIO_VOICE_NUMBER`. The call goes from that number, so the customer never sees the rider's phone, and the outcome arrives on `/api/twilio/call-status`. Without it, the rider picks the call outcome and it is stored as simulated.
 
 **Maps.** `NEXT_PUBLIC_MAPTILER_KEY` (MapLibre with MapTiler streets and satellite tiles) and `NEXT_PUBLIC_LOCATIONIQ_API_KEY` (address search and the "near" address under the rider pin). These are browser keys; restrict them to your domain in each dashboard. Without a MapTiler key the map falls back to OpenStreetMap tiles.
 

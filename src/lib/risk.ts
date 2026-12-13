@@ -2,7 +2,8 @@ export type Decision = "GREEN" | "AMBER" | "RED";
 export type ClaimType = "DELIVERED" | "UNDELIVERED";
 export type CheckStatus = "pass" | "warn" | "fail";
 export interface Check { key: string; label: string; status: CheckStatus; points: number; detail: string }
-export interface CallEvidence { outcome: string; ringSeconds: number; talkSeconds: number; minutesBefore: number }
+/** Doorstep WhatsApp sent before an Undelivered status. outcome: sent | replied | failed. */
+export interface CallEvidence { outcome: string; secondsBefore: number; replySeconds: number }
 export interface RiskInput {
   claimType: ClaimType;
   distanceM: number;
@@ -41,12 +42,14 @@ export function assessRisk(i: RiskInput): RiskResult {
       ? { key: "pod", label: "Digital proof of delivery", status: "pass", points: 0, detail: `${i.proofType === "signature" ? "Signature" : "Photo"} captured and fingerprinted (SHA-256)` }
       : { key: "pod", label: "Digital proof of delivery", status: "warn", points: 15, detail: "No photo or signature captured" });
   } else {
-    const label = "Genuine contact attempt (masked call)";
-    if (!i.call) checks.push({ key: "call", label, status: "fail", points: 40, detail: "No masked call to the customer before marking Undelivered" });
-    else if (i.call.minutesBefore > 30) checks.push({ key: "call", label, status: "warn", points: 20, detail: `Last call was ${i.call.minutesBefore} min before the status, not at the doorstep` });
-    else if (i.call.outcome === "answered") checks.push({ key: "call", label, status: "warn", points: 20, detail: `Customer answered (${i.call.talkSeconds}s talk) yet the parcel was not delivered` });
-    else if (i.call.ringSeconds < 20) checks.push({ key: "call", label, status: "warn", points: 20, detail: `Call rang only ${i.call.ringSeconds}s before being cut` });
-    else checks.push({ key: "call", label, status: "pass", points: 0, detail: `Call rang ${i.call.ringSeconds}s with no answer, ${i.call.minutesBefore} min before the status` });
+    const label = "Customer contacted from the doorstep (WhatsApp)";
+    const ago = (sec: number) => (sec < 120 ? `${sec}s` : `${Math.round(sec / 60)} min`);
+    if (!i.call) checks.push({ key: "call", label, status: "fail", points: 40, detail: "No doorstep WhatsApp to the customer before marking Undelivered" });
+    else if (i.call.outcome === "failed") checks.push({ key: "call", label, status: "warn", points: 20, detail: "The doorstep WhatsApp could not be delivered, so the customer was never told" });
+    else if (i.call.secondsBefore > 1800) checks.push({ key: "call", label, status: "warn", points: 20, detail: `Doorstep WhatsApp was sent ${ago(i.call.secondsBefore)} before the status, not at the door` });
+    else if (i.call.outcome === "replied") checks.push({ key: "call", label, status: "warn", points: 20, detail: `Customer replied ${ago(i.call.replySeconds)} after the doorstep WhatsApp, so they were reachable` });
+    else if (i.call.secondsBefore < 60) checks.push({ key: "call", label, status: "warn", points: 20, detail: `Marked Undelivered only ${i.call.secondsBefore}s after the doorstep WhatsApp; the customer had no time to respond` });
+    else checks.push({ key: "call", label, status: "pass", points: 0, detail: `Doorstep WhatsApp sent ${ago(i.call.secondsBefore)} before the status, no reply` });
     checks.push(i.proofType
       ? { key: "pod", label: "Doorstep photo of the attempt", status: "pass", points: 0, detail: "Photo of the closed door or premises captured" }
       : { key: "pod", label: "Doorstep photo of the attempt", status: "warn", points: 10, detail: "No doorstep photo captured" });

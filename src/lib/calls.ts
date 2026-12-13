@@ -1,63 +1,51 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import type { DB } from "./db";
 import { callLogs, customers, shipments } from "./db/schema";
 import { newId } from "./ids";
 import { appendEvent } from "./ledger";
-import { testRecipient, twilioCreds, twilioPost, xmlEscape } from "./twilio";
+import { sendMessage } from "./comm";
 
-export const voiceMode: "live" | "simulated" = twilioCreds() && process.env.TWILIO_VOICE_NUMBER ? "live" : "simulated";
-export type SimOutcome = "no_answer" | "answered" | "short_ring";
-
-/** The number the customer sees: the Blue Dart virtual number, never the rider's personal phone. */
-const maskedNumber = () => process.env.TWILIO_VOICE_NUMBER ?? "+91 22 4000 0000 (virtual)";
+/** How long a customer has to answer a doorstep message before the rider may mark Undelivered. */
+export const DOORSTEP_WAIT_SECONDS = 60;
+/** A reply after this long no longer counts as an answer to the doorstep message. */
+const REPLY_WINDOW_MS = 30 * 60000;
 
 /**
- * Places a masked call from the platform to the customer on the rider's behalf.
- * Live: Twilio voice call from the virtual number; the outcome arrives on /api/twilio/call-status.
- * Simulated: the outcome is chosen in the rider app and recorded as simulated.
+ * Doorstep WhatsApp: before marking Undelivered, the rider's app messages the customer
+ * "your delivery partner is at your door". Any reply means the customer was reachable.
+ * Stored in call_logs (channel "WhatsApp") so every Undelivered status carries its contact attempt.
  */
-export async function placeMaskedCall(db: DB, o: { shipmentId: string; actor: string; simulatedOutcome?: SimOutcome; statusCallbackUrl?: string; at?: Date }) {
+export async function sendDoorstepPing(db: DB, o: { shipmentId: string; actor: string; at?: Date; historical?: boolean }) {
   const [row] = await db.select({ s: shipments, c: customers }).from(shipments).innerJoin(customers, eq(customers.id, shipments.customerId)).where(eq(shipments.id, o.shipmentId)).limit(1);
   if (!row) throw new Error("Shipment not found");
   const { s, c } = row;
-  const id = newId("call");
   const at = o.at ?? new Date();
-  let outcome = "initiated", ringSeconds = 0, talkSeconds = 0, providerId: string | null = null;
-  const mode = voiceMode === "live" && o.statusCallbackUrl && !o.simulatedOutcome ? "live" : "simulated";
-
-  if (mode === "live") {
-    const to = testRecipient() ?? c.phone;
-    const say = `Hello. Your Blue Dart delivery partner is at your address with shipment ${s.awb.split("").join(" ")}. Please come to the door.`;
-    const r = await twilioPost("Calls.json", {
-      To: to, From: process.env.TWILIO_VOICE_NUMBER!, Timeout: "30",
-      Twiml: `<Response><Say voice="alice" language="en-IN">${xmlEscape(say)}</Say><Pause length="4"/></Response>`,
-      StatusCallback: `${o.statusCallbackUrl}?callId=${id}`, StatusCallbackMethod: "POST",
-    });
-    if (!r.ok) throw new Error(`Call could not be placed: ${r.status}`);
-    providerId = r.sid;
-  } else {
-    const sim = o.simulatedOutcome ?? "no_answer";
-    if (sim === "no_answer") { outcome = "no_answer"; ringSeconds = 30; }
-    else if (sim === "short_ring") { outcome = "no_answer"; ringSeconds = 6; }
-    else { outcome = "answered"; ringSeconds = 8; talkSeconds = 42; }
-  }
-  await db.insert(callLogs).values({ id, shipmentId: s.id, riderId: s.riderId, maskedNumber: maskedNumber(), outcome, ringSeconds, talkSeconds, mode, providerId, createdAt: at });
-  if (outcome !== "initiated") await logCall(db, id, o.actor);
-  return { id, mode, outcome, ringSeconds, talkSeconds, maskedNumber: maskedNumber() };
+  const sent = await sendMessage(db, {
+    shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: o.historical,
+    body: `Blue Dart: Your delivery partner is at your door now with shipment ${s.awb}. Reply to this message if you can collect it in the next few minutes.`,
+  });
+  const failed = /failed|undelivered/i.test(sent.status);
+  const id = newId("call");
+  await db.insert(callLogs).values({ id, shipmentId: s.id, riderId: s.riderId, maskedNumber: "WhatsApp", outcome: failed ? "failed" : "sent", ringSeconds: 0, talkSeconds: 0, mode: sent.mode, providerId: null, createdAt: at });
+  await appendEvent(db, { eventType: "DOORSTEP_MESSAGE", shipmentId: s.id, actor: o.actor, at, data: { contactId: id, riderId: s.riderId, channel: "whatsapp", outcome: failed ? "failed" : "sent", mode: sent.mode } });
+  return { id, mode: sent.mode, outcome: failed ? "failed" : "sent", status: sent.status, sentAt: at.toISOString() };
 }
 
-export async function completeLiveCall(db: DB, callId: string, callStatus: string, durationSeconds: number) {
-  const [call] = await db.select().from(callLogs).where(eq(callLogs.id, callId)).limit(1);
-  if (!call || call.outcome !== "initiated") return null;
-  const answered = callStatus === "completed" && durationSeconds > 0;
-  const outcome = answered ? "answered" : callStatus === "busy" ? "busy" : callStatus === "failed" || callStatus === "canceled" ? "failed" : "no_answer";
-  const ringSeconds = answered ? 0 : outcome === "no_answer" ? 30 : 0;
-  await db.update(callLogs).set({ outcome, ringSeconds, talkSeconds: answered ? durationSeconds : 0 }).where(eq(callLogs.id, callId));
-  await logCall(db, callId, "twilio:voice-webhook");
-  return outcome;
+/** Latest doorstep message still waiting for a reply, optionally limited to one customer phone. */
+export async function openDoorstepPing(db: DB, phone?: string) {
+  const since = new Date(Date.now() - REPLY_WINDOW_MS);
+  const q = db.select({ id: callLogs.id, shipmentId: callLogs.shipmentId, awb: shipments.awb, createdAt: callLogs.createdAt })
+    .from(callLogs).innerJoin(shipments, eq(shipments.id, callLogs.shipmentId)).innerJoin(customers, eq(customers.id, shipments.customerId));
+  const where = and(eq(callLogs.outcome, "sent"), gte(callLogs.createdAt, since), ...(phone ? [eq(customers.phone, phone)] : []));
+  const [p] = await q.where(where).orderBy(desc(callLogs.createdAt)).limit(1);
+  return p ?? null;
 }
 
-async function logCall(db: DB, callId: string, actor: string) {
-  const [c] = await db.select().from(callLogs).where(eq(callLogs.id, callId)).limit(1);
-  await appendEvent(db, { eventType: "MASKED_CALL", shipmentId: c.shipmentId, actor, at: c.createdAt, data: { callId, riderId: c.riderId, maskedNumber: c.maskedNumber, outcome: c.outcome, ringSeconds: c.ringSeconds, talkSeconds: c.talkSeconds, mode: c.mode } });
+/** Records the customer's reply: they were reachable, so an Undelivered status is doubtful. */
+export async function recordDoorstepReply(db: DB, contactId: string, actor: string) {
+  const [c] = await db.select().from(callLogs).where(eq(callLogs.id, contactId)).limit(1);
+  if (!c) return;
+  const replySeconds = Math.max(1, Math.round((Date.now() - new Date(c.createdAt).getTime()) / 1000));
+  await db.update(callLogs).set({ outcome: "replied", talkSeconds: replySeconds }).where(eq(callLogs.id, contactId));
+  await appendEvent(db, { eventType: "DOORSTEP_REPLY", shipmentId: c.shipmentId, actor, data: { contactId, replySeconds } });
 }

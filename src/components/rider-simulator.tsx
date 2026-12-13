@@ -1,8 +1,8 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MapPin, LocateFixed, KeyRound, Send, Loader2, PhoneCall, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
+import { MapPin, LocateFixed, KeyRound, Send, Loader2, MessageCircle, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import type { RiskResult } from "@/lib/risk";
 
 export interface SimShipment { id: string; awb: string; description: string; status: string; verificationState: string; customer: string; phone: string; address: string; lat: number; lng: number; rider: string; riderId: string; hub: string }
 interface Result { attemptId: string; investigationId: string | null; claimType: string; distanceM: number; statusBefore: string; statusAfter: string; verificationState: string; risk: RiskResult; event: { seq: number; hash: string; prevHash: string } }
-interface CallResult { id: string; mode: string; outcome: string; ringSeconds: number; talkSeconds: number; maskedNumber: string }
+interface CallResult { id: string; mode: string; outcome: string; status: string; sentAt: string; replySeconds?: number }
 type Claim = "DELIVERED" | "UNDELIVERED";
 type Proof = "photo" | "signature";
 const REASONS = ["Customer not available", "Address not found", "Customer refused", "Premises closed"];
@@ -58,11 +58,11 @@ const SCENARIOS = [
   { key: "d-green", claim: "DELIVERED" as Claim, label: "Delivered at the door", hint: "At the door, OTP sent", tone: "GREEN" },
   { key: "d-amber", claim: "DELIVERED" as Claim, label: "Delivered nearby", hint: "320 m away, no OTP", tone: "AMBER" },
   { key: "d-red", claim: "DELIVERED" as Claim, label: "Delivered from afar", hint: "1.8 km away, no OTP", tone: "RED" },
-  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Undelivered after a call", hint: "At the door, call unanswered", tone: "GREEN" },
-  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Undelivered, no call", hint: "2.4 km away, never called", tone: "RED" },
+  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Undelivered, customer unreachable", hint: "At the door, WhatsApp sent, no reply", tone: "GREEN" },
+  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Undelivered, no contact", hint: "2.4 km away, customer never told", tone: "RED" },
 ];
 
-export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean; voiceLive: boolean }) {
+export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean }) {
   const router = useRouter();
   const [id, setId] = useState(initialId && shipments.some((s) => s.id === initialId) ? initialId : shipments[0]?.id ?? "");
   const s = useMemo(() => shipments.find((x) => x.id === id), [shipments, id]);
@@ -130,10 +130,10 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
     }
     setOtpMsg("OTP sent to WhatsApp. No delivery report yet; if it does not arrive, message the sandbox number from the phone and send again.");
   }
-  async function placeCall(outcome?: "no_answer" | "answered" | "short_ring") {
+  async function placeCall() {
     if (!s) return;
     setBusy("call"); setErr(null);
-    const j = await post<CallResult>("/api/calls", { shipmentId: s.id, simulatedOutcome: voiceLive ? undefined : outcome ?? "no_answer" });
+    const j = await post<CallResult>("/api/calls", { shipmentId: s.id });
     setBusy(null);
     if (j) setCall(j);
   }
@@ -143,11 +143,11 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
     reset(); setScenario(k);
     const sc = SCENARIOS.find((x) => x.key === k)!;
     setClaim(sc.claim);
-    // Test cases set the position (and, at the door, request the real OTP or place the call). Proof is captured by the rider.
+    // Test cases set the position (and, at the door, request the real OTP or send the doorstep WhatsApp). Proof is captured by the rider.
     if (k === "d-green") { place(12); const code = await issueOtp(); if (code) setOtp(code); }
     if (k === "d-amber") place(320);
     if (k === "d-red") place(1800);
-    if (k === "u-green") { place(15); await placeCall("no_answer"); }
+    if (k === "u-green") { place(15); await placeCall(); }
     if (k === "u-red") place(2400);
   }
 
@@ -232,16 +232,10 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
                   <select id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">{REASONS.map((r) => <option key={r}>{r}</option>)}</select></div>
                 <div className="rounded-lg border border-slate-200 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm"><div className="font-medium">Masked call to customer</div><div className="text-xs text-slate-500">Customer sees the Blue Dart virtual number, never the rider&apos;s phone{voiceLive ? "" : " (simulated call)"}</div></div>
-                    {voiceLive
-                      ? <Button size="sm" disabled={busy === "call"} onClick={() => placeCall()}>{busy === "call" ? <Loader2 className="animate-spin" /> : <PhoneCall />}Call customer</Button>
-                      : <div className="flex flex-wrap gap-1.5">
-                          <Button size="sm" disabled={busy === "call"} onClick={() => placeCall("no_answer")}><PhoneCall />No answer (30 s)</Button>
-                          <Button size="sm" variant="outline" disabled={busy === "call"} onClick={() => placeCall("short_ring")}>Cut after 6 s</Button>
-                          <Button size="sm" variant="outline" disabled={busy === "call"} onClick={() => placeCall("answered")}>Answered</Button>
-                        </div>}
+                    <div className="text-sm"><div className="font-medium">Tell the customer you are at the door</div><div className="text-xs text-slate-500">Sends a WhatsApp from Blue Dart. Wait about a minute for a reply before marking Undelivered.</div></div>
+                    <Button size="sm" disabled={busy === "call"} onClick={() => placeCall()}>{busy === "call" ? <Loader2 className="animate-spin" /> : <MessageCircle />}{call ? "Send again" : "Send doorstep WhatsApp"}</Button>
                   </div>
-                  {call ? <p className="mt-2 text-xs text-slate-700">Call {call.id} via {call.maskedNumber}: <strong>{call.outcome.replace("_", " ")}</strong>{call.ringSeconds ? `, rang ${call.ringSeconds}s` : ""}{call.talkSeconds ? `, talked ${call.talkSeconds}s` : ""} <Badge tone={call.mode === "live" ? "blue" : "slate"}>{call.mode}</Badge></p> : <p className="mt-2 text-xs text-slate-500">No call placed yet.</p>}
+                  {call ? <DoorstepStatus call={call} onUpdate={setCall} /> : <p className="mt-2 text-xs text-slate-500">Not sent yet. An Undelivered status without it is held.</p>}
                 </div>
               </div>
             )}
@@ -309,4 +303,26 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
       </div>
     </div>
   );
+}
+
+/** Live state of the doorstep WhatsApp: time waited, and the customer's reply as soon as it arrives. */
+function DoorstepStatus({ call, onUpdate }: { call: CallResult; onUpdate: (c: CallResult) => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = call.outcome === "sent";
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    const p = setInterval(async () => {
+      const res = await fetch(`/api/calls?id=${call.id}`).catch(() => null);
+      if (!res?.ok) return;
+      const j = (await res.json()) as { outcome: string; replySeconds: number };
+      if (j.outcome !== call.outcome) onUpdate({ ...call, outcome: j.outcome, replySeconds: j.replySeconds });
+    }, 3000);
+    return () => { clearInterval(t); clearInterval(p); };
+  }, [waiting, call, onUpdate]);
+  const waited = Math.max(0, Math.round((now - new Date(call.sentAt).getTime()) / 1000));
+  const live = <Badge tone={call.mode === "live" ? "blue" : "slate"}>{call.mode === "live" ? "WhatsApp" : "simulated"}</Badge>;
+  if (call.outcome === "failed") return <p className="mt-2 text-xs text-red-700">WhatsApp could not deliver the message ({call.status}). {live}</p>;
+  if (call.outcome === "replied") return <p className="mt-2 text-xs text-amber-800"><strong>Customer replied</strong> after {call.replySeconds}s and is available. Hand over the parcel instead of marking Undelivered. {live}</p>;
+  return <p className="mt-2 text-xs text-slate-700">Sent {waited}s ago, no reply yet. {waited < 60 ? `Wait ${60 - waited}s more before marking Undelivered.` : "You can mark Undelivered now."} {live}</p>;
 }
