@@ -43,3 +43,14 @@ export function tableRows(d: Core) {
 }
 
 export type ShipmentRow = ReturnType<typeof tableRows>[number];
+
+export function activityByDay(verifications: { createdAt: Date; decision: string }[], now = Date.now()) {
+  const fmtDay = (dt: Date) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }).format(dt);
+  const days: { day: string; GREEN: number; AMBER: number; RED: number }[] = [];
+  for (let i = 6; i >= 0; i--) days.push({ day: fmtDay(new Date(now - i * 86400000)), GREEN: 0, AMBER: 0, RED: 0 });
+  for (const v of verifications) {
+    const row = days.find((x) => x.day === fmtDay(new Date(v.createdAt)));
+    if (row && (v.decision === "GREEN" || v.decision === "AMBER" || v.decision === "RED")) row[v.decision]++;
+  }
+  return days;
+}

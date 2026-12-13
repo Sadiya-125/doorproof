@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Package, ShieldCheck, ShieldAlert, Siren, Gauge, ArrowRight } from "lucide-react";
-import { loadCore, tableRows } from "@/lib/data";
+import { loadCore, tableRows, activityByDay } from "@/lib/data";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { RiskDonut, ActivityChart, RiderChart } from "@/components/charts";
@@ -19,13 +19,7 @@ export default async function Overview() {
   const attempted = new Set(d.attempts.map((a) => a.shipmentId)).size;
   const rate = attempted ? Math.round((verifiedDelivered / attempted) * 100) : 0;
 
-  const days: { day: string; GREEN: number; AMBER: number; RED: number }[] = [];
-  const fmtDay = (dt: Date) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }).format(dt);
-  for (let i = 6; i >= 0; i--) days.push({ day: fmtDay(new Date(Date.now() - i * 86400000)), GREEN: 0, AMBER: 0, RED: 0 });
-  for (const v of d.verifications) {
-    const row = days.find((x) => x.day === fmtDay(new Date(v.createdAt)));
-    if (row) row[v.decision as "GREEN"]++;
-  }
+  const days = activityByDay(d.verifications);
   const attemptRider = new Map(d.attempts.map((a) => [a.id, a.riderId]));
   const riderStats = d.riders.map((r) => ({ rider: r.name, GREEN: 0, AMBER: 0, RED: 0, id: r.id }));
   for (const v of d.verifications) {
