@@ -38,11 +38,11 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           <div className="text-blue-200">Signed in as</div>
           <div className="mt-0.5 flex items-center justify-between gap-2 text-white">{session?.name ?? "Guest"} {userButton}</div>
           <div className="mt-1 capitalize text-blue-200">Role: {session?.role ?? "none"}</div>
-          <div className="mt-3 space-y-0.5 text-[11px] text-blue-300">
-            <div>Rider location: device GPS or test position</div>
-            {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : <div>WhatsApp: Twilio live</div>}
+          {/* Only shown when an integration is not connected, so simulated parts are never mistaken for live ones. */}
+          {twilioMode === "simulated" || dbMode === "embedded" ? <div className="mt-3 space-y-0.5 text-[11px] text-blue-300">
+            {twilioMode === "simulated" ? <div>WhatsApp: simulated</div> : null}
             {dbMode === "embedded" ? <div>Storage: in-memory</div> : null}
-          </div>
+          </div> : null}
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
