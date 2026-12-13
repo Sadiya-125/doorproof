@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/auth";
 import { handleError } from "@/lib/api";
 import { computeHash } from "@/lib/chain";
 
+const FORGED = ["decision", "riskScore", "statusAfter"];
 const Body = z.object({ seq: z.number().int().positive(), restore: z.boolean().default(false) });
 
 /**
@@ -24,16 +25,22 @@ export async function POST(req: Request) {
     if (restore) {
       const orig = p.__original as Record<string, unknown> | undefined;
       if (!orig) return NextResponse.json({ error: "Record is not tampered" }, { status: 400 });
-      delete p.__original;
+      // Keys that did not exist before the edit are removed again (JSON cannot store "undefined").
+      const absent = Array.isArray(p.__absent) ? (p.__absent as string[]) : [];
+      delete p.__original; delete p.__absent;
+      for (const k of FORGED) delete p[k];
       Object.assign(p, orig);
-      for (const k of Object.keys(orig)) if (orig[k] === undefined) delete p[k];
+      for (const k of absent) delete p[k];
     } else {
       if (p.__original) return NextResponse.json({ error: "Already tampered" }, { status: 400 });
-      p.__original = { decision: p.decision, riskScore: p.riskScore, statusAfter: p.statusAfter };
+      p.__original = Object.fromEntries(FORGED.filter((k) => k in p).map((k) => [k, p[k]]));
+      p.__absent = FORGED.filter((k) => !(k in p));
       p.decision = "GREEN"; p.riskScore = 4; p.statusAfter = "DELIVERED";
     }
-    await db.update(auditEvents).set({ payload: p }).where(eq(auditEvents.seq, seq));
     // What the integrity check will see: the hash stored when the record was written, against a fresh hash of what is there now.
-    return NextResponse.json({ ok: true, tampered: !restore, storedHash: row.hash, recomputedHash: computeHash(row.prevHash, p) });
+    const recomputedHash = computeHash(row.prevHash, p);
+    if (restore && recomputedHash !== row.hash) return NextResponse.json({ error: "Restore did not reproduce the original record" }, { status: 500 });
+    await db.update(auditEvents).set({ payload: p }).where(eq(auditEvents.seq, seq));
+    return NextResponse.json({ ok: true, tampered: !restore, storedHash: row.hash, recomputedHash });
   } catch (e) { return handleError(e); }
 }

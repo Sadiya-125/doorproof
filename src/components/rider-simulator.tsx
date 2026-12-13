@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MapPin, LocateFixed, KeyRound, Send, Loader2, MessageCircle, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
+import { MapPin, LocateFixed, KeyRound, Send, Loader2, MessageCircle, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser, Lock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, VerificationBadge } from "@/components/status";
-import { ChecksList, ScoreGauge } from "@/components/checks";
+import { ChecksList, GatewayPillars, ScoreGauge } from "@/components/checks";
 import { DoorRadar, MapView, decisionColor, reverseGeocode } from "@/components/maps";
 import { cn } from "@/lib/utils";
 import type { RiskResult } from "@/lib/risk";
@@ -17,8 +17,15 @@ export interface SimShipment { id: string; awb: string; description: string; sta
 interface Result { attemptId: string; investigationId: string | null; claimType: string; distanceM: number; statusBefore: string; statusAfter: string; verificationState: string; risk: RiskResult; event: { seq: number; hash: string; prevHash: string } }
 interface CallResult { id: string; mode: string; outcome: string; status: string; sentAt: string; replySeconds?: number }
 type Claim = "DELIVERED" | "UNDELIVERED";
-type Proof = "photo" | "signature";
 const REASONS = ["Customer not available", "Address not found", "Customer refused", "Premises closed"];
+const GEOFENCE_M = 150;
+const FIX_REFRESH_MS = 60_000;
+function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371000, r = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+const fmtM = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
 function offset(lat: number, lng: number, m: number) {
   const d = m / Math.SQRT2;
@@ -54,14 +61,6 @@ function SignaturePad({ onChange }: { onChange: (data: string | null) => void })
   );
 }
 
-const SCENARIOS = [
-  { key: "d-green", claim: "DELIVERED" as Claim, label: "Delivered at the door", hint: "At the door, OTP sent", tone: "GREEN" },
-  { key: "d-amber", claim: "DELIVERED" as Claim, label: "Delivered nearby", hint: "320 m away, no OTP", tone: "AMBER" },
-  { key: "d-red", claim: "DELIVERED" as Claim, label: "Delivered from afar", hint: "1.8 km away, no OTP", tone: "RED" },
-  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Undelivered, customer unreachable", hint: "At the door, WhatsApp sent, no reply", tone: "GREEN" },
-  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Undelivered, no contact", hint: "2.4 km away, customer never told", tone: "RED" },
-];
-
 export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean }) {
   const router = useRouter();
   const [id, setId] = useState(initialId && shipments.some((s) => s.id === initialId) ? initialId : shipments[0]?.id ?? "");
@@ -69,35 +68,44 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
   const [claim, setClaim] = useState<Claim>("DELIVERED");
   const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [otp, setOtp] = useState("");
-  const [proofType, setProofType] = useState<Proof>("photo");
-  const [proof, setProof] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [signature, setSignature] = useState<string | null>(null);
   const [reason, setReason] = useState(REASONS[0]);
   const [call, setCall] = useState<CallResult | null>(null);
   const [simOtp, setSimOtp] = useState<string | null>(null);
   const [otpMsg, setOtpMsg] = useState<string | null>(null);
-  const [scenario, setScenario] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
 
-  const reset = () => { setLoc(null); setNear(null); setLocSource("simulated"); setAccuracy(null); setOtp(""); setProof(null); setProofType("photo"); setCall(null); setSimOtp(null); setOtpMsg(null); setScenario(null); setResult(null); setErr(null); };
+  const reset = () => { setLoc(null); setNear(null); setLocSource("simulated"); setAccuracy(null); setFixAt(null); setOtp(""); setPhoto(null); setSignature(null); setCall(null); setSimOtp(null); setOtpMsg(null); setResult(null); setErr(null); };
   const [near, setNear] = useState<string | null>(null);
   const [locSource, setLocSource] = useState<"device" | "simulated">("simulated");
   const [accuracy, setAccuracy] = useState<number | null>(null);
-  const setPin = (p: { lat: number; lng: number }, source: "device" | "simulated", acc: number | null = null) => {
-    setLoc(p); setLocSource(source); setAccuracy(acc); setNear(null);
-    reverseGeocode(p.lat, p.lng).then(setNear).catch(() => setNear(null));
+  const [fixAt, setFixAt] = useState<number | null>(null);
+  type Fix = { lat: number; lng: number; source: "device" | "simulated"; accuracyM: number | null; fixAt: number };
+  const setPin = (f: Fix) => {
+    setLoc({ lat: f.lat, lng: f.lng }); setLocSource(f.source); setAccuracy(f.accuracyM); setFixAt(f.fixAt); setNear(null);
+    reverseGeocode(f.lat, f.lng).then(setNear).catch(() => setNear(null));
   };
-  const place = (m: number) => { if (s) setPin(offset(s.lat, s.lng, m), "simulated"); };
-  function useDeviceGps() {
-    if (!("geolocation" in navigator)) { setErr("This browser cannot share its location."); return; }
-    setBusy("gps"); setErr(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => { setBusy(null); setPin({ lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6) }, "device", Math.round(pos.coords.accuracy)); },
-      (e) => { setBusy(null); setErr(e.code === e.PERMISSION_DENIED ? "Location permission was denied. Allow it in the browser to use device GPS." : "Could not read the device location."); },
+  const placeAtDoor = () => { if (s) setPin({ ...offset(s.lat, s.lng, 12), source: "simulated", accuracyM: null, fixAt: Date.now() }); };
+  // Reads a fresh device fix (position, accuracy radius and the time it was taken).
+  function readGps(): Promise<Fix | null> {
+    if (!("geolocation" in navigator)) { setErr("This browser cannot share its location."); return Promise.resolve(null); }
+    return new Promise((done) => navigator.geolocation.getCurrentPosition(
+      (pos) => { const f: Fix = { lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), source: "device", accuracyM: Math.round(pos.coords.accuracy), fixAt: pos.timestamp || Date.now() }; setPin(f); done(f); },
+      (e) => { setErr(e.code === e.PERMISSION_DENIED ? "Location permission was denied. Allow it in the browser to use device GPS." : "Could not read the device location."); done(null); },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
+    ));
   }
+  async function useDeviceGps() { setBusy("gps"); setErr(null); await readGps(); setBusy(null); }
+  // Device fixes older than a minute are refreshed before they are sent, so the server sees a current position.
+  async function currentFix(): Promise<Fix | null> {
+    if (!loc) return null;
+    if (locSource === "device" && (!fixAt || Date.now() - fixAt > FIX_REFRESH_MS)) return readGps();
+    return { ...loc, source: locSource, accuracyM: accuracy, fixAt: locSource === "device" ? fixAt! : Date.now() };
+  }
+  const dist = s && loc ? distanceM(loc, s) : null;
 
   async function post<T>(url: string, body?: unknown): Promise<T | null> {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -107,8 +115,10 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
   }
   async function issueOtp() {
     if (!s) return null;
-    setBusy("otp");
-    const j = await post<{ mode: string; status: string; problem: string | null; simulatedOtp?: string }>(`/api/otp/${s.id}`);
+    setBusy("otp"); setErr(null);
+    const f = await currentFix();
+    if (!f) { setBusy(null); setErr("Set your location first. The OTP is sent only from inside the geofence."); return null; }
+    const j = await post<{ mode: string; status: string; problem: string | null; simulatedOtp?: string }>(`/api/otp/${s.id}`, { lat: f.lat, lng: f.lng, locationSource: f.source, accuracyM: f.accuracyM, fixAt: f.source === "device" ? f.fixAt : null });
     setBusy(null);
     if (!j) return null;
     setSimOtp(j.simulatedOtp ?? null);
@@ -138,30 +148,21 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     if (j) setCall(j);
   }
 
-  async function applyScenario(k: string) {
-    if (!s) return;
-    reset(); setScenario(k);
-    const sc = SCENARIOS.find((x) => x.key === k)!;
-    setClaim(sc.claim);
-    // Test cases set the position (and, at the door, request the real OTP or send the doorstep WhatsApp). Proof is captured by the rider.
-    if (k === "d-green") { place(12); const code = await issueOtp(); if (code) setOtp(code); }
-    if (k === "d-amber") place(320);
-    if (k === "d-red") place(1800);
-    if (k === "u-green") { place(15); await placeCall(); }
-    if (k === "u-red") place(2400);
-  }
-
   async function submit() {
     if (!s) return;
-    if (!loc) { setErr("Set the rider location first (pick a scenario or a location preset)."); return; }
+    if (!loc) { setErr("Set your location first with Use my GPS."); return; }
     if (claim === "DELIVERED" && otp && !/^\d{6}$/.test(otp)) { setErr("OTP must be 6 digits, or left empty."); return; }
     setBusy("submit"); setErr(null);
     try {
+      const f = await currentFix();
+      if (!f) return;
+      const sig = claim === "DELIVERED" ? signature : null;
       const j = await post<Result>("/api/attempts", {
-        shipmentId: s.id, claimType: claim, lat: loc.lat, lng: loc.lng, locationSource: locSource,
+        shipmentId: s.id, claimType: claim, lat: f.lat, lng: f.lng, locationSource: f.source, accuracyM: f.accuracyM, fixAt: f.source === "device" ? f.fixAt : null,
         otp: claim === "DELIVERED" ? otp || null : null,
         undeliveredReason: claim === "UNDELIVERED" ? reason : null,
-        proofType: proof ? proofType : null, photoData: proof, photoHash: proof ? await sha256Hex(proof) : null,
+        photoData: photo, photoHash: photo ? await sha256Hex(photo) : null,
+        signatureData: sig, signatureHash: sig ? await sha256Hex(sig) : null,
       });
       if (j) { setResult(j); router.refresh(); }
     } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
@@ -178,14 +179,6 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
       <div className="space-y-4">
         <Card>
           <CardContent className="space-y-3 pt-5">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Scenarios">
-              {SCENARIOS.map((sc) => (
-                <button key={sc.key} onClick={() => applyScenario(sc.key)} className={cn("flex min-w-36 flex-1 flex-col items-start rounded-lg border px-3 py-2 text-left text-sm transition hover:border-blue-300 hover:bg-blue-50/50", scenario === sc.key ? "border-blue-600 ring-2 ring-blue-600/20" : "border-slate-200 bg-white")}>
-                  <span className="flex items-center gap-1.5 font-medium"><span className="size-2 rounded-full" style={{ background: decisionColor(sc.tone) }} />{sc.label}</span>
-                  <span className="text-xs text-slate-500">{sc.hint}</span>
-                </button>
-              ))}
-            </div>
             <select aria-label="Assigned shipment" value={id} onChange={(e) => { setId(e.target.value); reset(); }} className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
               {shipments.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.customer} · {x.rider}{x.verificationState !== "NONE" ? ` · ${x.verificationState.replaceAll("_", " ").toLowerCase()}` : ""}</option>)}
             </select>
@@ -205,8 +198,14 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
             {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy === "gps"} onClick={useDeviceGps}>{busy === "gps" ? <Loader2 className="animate-spin" /> : <LocateFixed />}Use my GPS</Button>
-              {[[12, "At the door"]].map(([m, l]) => <Button key={m} size="sm" variant="outline" onClick={() => place(m as number)}>{l}</Button>)}
+              <Button size="sm" variant="outline" onClick={placeAtDoor}>At the door (simulated)</Button>
             </div>
+            {dist !== null ? (
+              <p className={cn("rounded-md px-2 py-1.5 text-xs", dist <= GEOFENCE_M ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
+                {dist <= GEOFENCE_M ? `Inside the ${GEOFENCE_M} m geofence (${fmtM(dist)} from the address). The OTP can be sent.` : `Outside the geofence: ${fmtM(dist)} from the address. The OTP stays locked until you are within ${GEOFENCE_M} m.`}
+                {locSource === "device" && accuracy !== null && accuracy > 100 ? ` GPS accuracy is only ±${accuracy} m.` : ""}
+              </p>
+            ) : <p className="text-xs text-slate-500">Location, accuracy and the time of the fix are checked by the server before anything is saved.</p>}
           </CardContent></Card>
 
         <Card><CardHeader className="pb-2"><CardTitle>Status to save</CardTitle></CardHeader>
@@ -223,7 +222,8 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
               <div className="space-y-2">
                 <Label htmlFor="otp" className="flex items-center gap-1.5"><KeyRound className="size-3.5" />Customer OTP</Label>
                 <div className="flex gap-2"><Input id="otp" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code (empty if none)" />
-                  <Button variant="outline" disabled={busy === "otp"} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : null}Send OTP</Button></div>
+                  <Button variant="outline" disabled={busy === "otp" || dist === null || dist > GEOFENCE_M} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : <Lock />}Send OTP</Button></div>
+                <p className="text-xs text-slate-500">Sent to the customer&apos;s WhatsApp only from inside the geofence. Valid for 10 minutes.</p>
                 {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}{simOtp ? <> Code: <button className="font-mono font-semibold text-blue-700 underline" onClick={() => setOtp(simOtp)}>{simOtp}</button></> : null}</p> : null}
               </div>
             ) : (
@@ -240,25 +240,21 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
               </div>
             )}
 
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-sm font-medium">{claim === "DELIVERED" ? "Proof of delivery" : "Doorstep photo"}</span>
-                {claim === "DELIVERED" ? <div className="flex gap-1">
-                  {(["photo", "signature"] as Proof[]).map((p) => <Button key={p} size="sm" variant={proofType === p ? "default" : "ghost"} onClick={() => { setProofType(p); setProof(null); }}>{p === "photo" ? <Camera /> : <PenLine />}{p === "photo" ? "Photo" : "Signature"}</Button>)}
-                </div> : null}
-              </div>
-              {claim === "DELIVERED" && proofType === "signature" ? <SignaturePad key={id} onChange={setProof} /> : (
+            <div className="space-y-3">
+              <div>
+                <span className="mb-1.5 block text-sm font-medium">{claim === "DELIVERED" ? "Photo of the handover" : "Doorstep photo"}</span>
                 <div className="flex items-center gap-3">
-                  {proof ? (
+                  {photo ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={proof} alt="Proof preview" className="h-20 w-32 rounded-md border object-cover" />
+                    <img src={photo} alt="Proof preview" className="h-20 w-32 rounded-md border object-cover" />
                   ) : <div className="grid h-20 w-32 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
                   <div className="flex flex-col gap-1.5">
-                    <label className={buttonVariants({ variant: "outline", size: "sm" })}><Camera />Take or upload<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setProof(await downscale(f)); }} /></label>
-                    {proof ? <Button size="sm" variant="ghost" onClick={() => setProof(null)}>Remove</Button> : null}
+                    <label className={buttonVariants({ variant: "outline", size: "sm" })}><Camera />Take or upload<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await downscale(f)); }} /></label>
+                    {photo ? <Button size="sm" variant="ghost" onClick={() => setPhoto(null)}>Remove</Button> : null}
                   </div>
                 </div>
-              )}
+              </div>
+              {claim === "DELIVERED" ? <div><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><PenLine className="size-3.5" />Customer signature</span><SignaturePad key={id} onChange={setSignature} /></div> : null}
             </div>
 
             <Button size="lg" className="w-full" disabled={!!busy || !canSubmit} onClick={submit}>{busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}Mark as {claim === "DELIVERED" ? "Delivered" : "Undelivered"}</Button>
@@ -272,7 +268,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
           <CardContent className="space-y-4">
             {s ? <DoorRadar dest={{ lat: s.lat, lng: s.lng }} rider={loc} decision={decision} /> : null}
             {!result ? (
-              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Pick a scenario, then press <strong>Mark as</strong>. The score, every check and the decision appear here.</p>
+              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Set your location, capture the evidence, then press <strong>Mark as</strong>. Every gateway check and the decision appear here.</p>
             ) : (
               <div className="dp-rise space-y-4">
                 <div className={`flex items-center gap-4 rounded-xl p-4 ${toneBg}`}>
@@ -286,6 +282,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
                   <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Tracking status before</div><StatusBadge s={result.statusBefore} /></div>
                   <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Tracking status after</div><StatusBadge s={result.statusAfter} />{result.statusAfter === result.statusBefore ? <span className="ml-1 text-xs font-medium text-slate-600">unchanged</span> : null}</div>
                 </div>
+                <GatewayPillars checks={result.risk.checks} />
                 <ChecksList checks={result.risk.checks} />
                 <div className="rounded-lg bg-blue-950 p-3 font-mono text-[11px] text-blue-100">
                   <div className="mb-1 font-sans text-xs font-medium text-white">TrustTrace record #{result.event.seq}</div>

@@ -1,0 +1,15 @@
+/** Turns a stored actor id into a readable name. Safe for client components. */
+const FIXED: Record<string, string> = {
+  "customer:whatsapp": "Customer, by WhatsApp reply",
+  "supervisor:hub": "Hub supervisor",
+  "local:admin": "Administrator (local mode)",
+  "local:supervisor": "Supervisor (local mode)",
+  "local:rider": "Rider (local mode)",
+};
+
+export function actorName(actor: string | null | undefined, names: Record<string, string>): string {
+  if (!actor) return "Unknown";
+  const [head, ...rest] = actor.split(" ");
+  const base = names[head] ?? FIXED[head] ?? (head.startsWith("customer:whatsapp:") ? `Customer, by WhatsApp from ${head.slice(18)}` : head);
+  return rest.length ? `${base} ${rest.join(" ")}` : base;
+}

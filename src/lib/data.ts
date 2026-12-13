@@ -1,6 +1,7 @@
 import "server-only";
 import { asc, desc, eq } from "drizzle-orm";
 import { getDb } from "./db";
+import { loadActorNames } from "./actors";
 import { customers, deliveryAttempts, investigations, riders, shipments, verificationResults, auditEvents, communicationLogs, callLogs } from "./db/schema";
 
 export async function loadCore() {
@@ -22,7 +23,7 @@ export async function loadShipmentDetail(id: string) {
   const db = await getDb();
   const [s] = await db.select().from(shipments).where(eq(shipments.id, id));
   if (!s) return null;
-  const [[c], [r], att, ver, inv, events, comms, calls] = await Promise.all([
+  const [[c], [r], att, ver, inv, events, comms, calls, names] = await Promise.all([
     db.select().from(customers).where(eq(customers.id, s.customerId)),
     db.select().from(riders).where(eq(riders.id, s.riderId)),
     db.select().from(deliveryAttempts).where(eq(deliveryAttempts.shipmentId, id)).orderBy(desc(deliveryAttempts.createdAt)),
@@ -31,8 +32,9 @@ export async function loadShipmentDetail(id: string) {
     db.select().from(auditEvents).where(eq(auditEvents.shipmentId, id)).orderBy(asc(auditEvents.seq)),
     db.select().from(communicationLogs).where(eq(communicationLogs.shipmentId, id)).orderBy(desc(communicationLogs.createdAt)),
     db.select().from(callLogs).where(eq(callLogs.shipmentId, id)).orderBy(desc(callLogs.createdAt)),
+    loadActorNames(),
   ]);
-  return { shipment: s, customer: c, rider: r, attempts: att, verifications: ver, investigations: inv, events, comms, calls };
+  return { shipment: s, customer: c, rider: r, attempts: att, verifications: ver, investigations: inv, events, comms, calls, names };
 }
 
 export function tableRows(d: Core) {

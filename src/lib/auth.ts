@@ -3,7 +3,19 @@ import { cookies } from "next/headers";
 
 export type Role = "admin" | "supervisor" | "rider";
 export const clerkEnabled = !!(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY);
-export interface Session { role: Role; name: string; actor: string; mode: "clerk" | "local" }
+export interface Session { role: Role; name: string; email: string | null; actor: string; mode: "clerk" | "local" }
+
+// Accounts already written to the users table by this server instance.
+const recorded = new Set<string>();
+async function recordUser(id: string, name: string, email: string | null, role: Role) {
+  const key = `${id}|${name}|${role}`;
+  if (recorded.has(key)) return;
+  const { getDb } = await import("./db");
+  const { users } = await import("./db/schema");
+  const db = await getDb();
+  await db.insert(users).values({ id, name, email: email ?? "", role }).onConflictDoUpdate({ target: users.id, set: { name, email: email ?? "", role } });
+  recorded.add(key);
+}
 
 export async function getSession(): Promise<Session | null> {
   if (clerkEnabled) {
@@ -12,13 +24,17 @@ export async function getSession(): Promise<Session | null> {
     if (!u) return null;
     const meta = (u.publicMetadata?.role as string | undefined) ?? "admin";
     const role: Role = meta === "rider" || meta === "supervisor" ? meta : "admin";
-    return { role, name: u.fullName ?? u.primaryEmailAddress?.emailAddress ?? "User", actor: `clerk:${u.id}`, mode: "clerk" };
+    const email = u.primaryEmailAddress?.emailAddress ?? null;
+    const name = u.fullName || email || "Signed-in user";
+    // Every signed-in account is kept in the users table, so ledger entries resolve to a real person.
+    await recordUser(u.id, name, email, role).catch(() => undefined);
+    return { role, name, email, actor: `user:${u.id}`, mode: "clerk" };
   }
   const jar = await cookies();
   const c = jar.get("dp_role")?.value;
   const role: Role = c === "rider" || c === "supervisor" ? c : "admin";
   const name = role === "admin" ? "Operations Administrator" : role === "supervisor" ? "Hub Supervisor" : "Field Rider";
-  return { role, name, actor: `local:${role}`, mode: "local" };
+  return { role, name, email: null, actor: `local:${role}`, mode: "local" };
 }
 
 export class AuthError extends Error { constructor(public status: number, msg: string) { super(msg); } }
