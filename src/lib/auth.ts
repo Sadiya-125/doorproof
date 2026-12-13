@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 
 export type Role = "admin" | "supervisor" | "rider";
 export const clerkEnabled = !!(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY);
-export interface Session { role: Role; name: string; actor: string; mode: "clerk" | "demo" }
+export interface Session { role: Role; name: string; actor: string; mode: "clerk" | "local" }
 
 export async function getSession(): Promise<Session | null> {
   if (clerkEnabled) {
@@ -17,8 +17,8 @@ export async function getSession(): Promise<Session | null> {
   const jar = await cookies();
   const c = jar.get("dp_role")?.value;
   const role: Role = c === "rider" || c === "supervisor" ? c : "admin";
-  const name = role === "admin" ? "Demo Administrator" : role === "supervisor" ? "Demo Supervisor" : "Demo Rider";
-  return { role, name, actor: `demo:${role}`, mode: "demo" };
+  const name = role === "admin" ? "Operations Administrator" : role === "supervisor" ? "Hub Supervisor" : "Field Rider";
+  return { role, name, actor: `local:${role}`, mode: "local" };
 }
 
 export class AuthError extends Error { constructor(public status: number, msg: string) { super(msg); } }

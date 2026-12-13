@@ -19,7 +19,7 @@ DoorProof is a verification layer that sits between a rider's "Delivered" tap an
 - **Fraud Investigation Centre** (`/investigations`): queue, evidence viewer, history, approve / reject / request reverification. Every action updates the DB and appends a ledger event.
 - **TrustTrace** (`/trusttrace`): SHA-256 hash-chained evidence ledger with a server-side integrity check and an admin-only tamper demonstration.
 - **Predictive Delivery Intelligence** (`/predictive`): deterministic weighted model (failed attempts, route deviation, timing, submission bursts, dispute exposure) plus rider/customer relationship analysis. Not a trained ML model.
-- **Settings** (`/settings`): integration status, demo role switcher, demo data reset.
+- **Settings** (`/settings`): integration status, access role (when Clerk is not configured), dataset reset.
 
 ## Risk model (`src/lib/risk.ts`)
 
@@ -41,7 +41,7 @@ cp .env.example .env.local   # optional: fill in what you have
 npm run dev
 ```
 
-With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates the schema and seeds synthetic data automatically.
+With no env vars, the app boots an embedded in-memory Postgres (PGlite), creates the schema and seeds a synthetic reference dataset automatically. Seeded records use stable IDs (`inv_seed0001`, ...), so links to them work on every server instance; records you create are only durable with Neon.
 
 ### Neon
 
@@ -49,24 +49,24 @@ Set `DATABASE_URL`. On first request DoorProof applies the idempotent schema (`s
 
 ### Clerk
 
-Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. All routes then require sign-in. Set `publicMetadata.role` on users to `admin`, `supervisor` or `rider` (default `admin`).
+Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. All routes then require sign-in and the role switcher is disabled. Set `publicMetadata.role` on users to `admin`, `supervisor` or `rider` (default `admin`).
 
 ### Twilio
 
-Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER`. Otherwise messages are simulated and logged as `simulated`.
+Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER`. Otherwise messages are simulated and logged with mode `simulated`.
 
-## Demo script (the RED workflow)
+## Walkthrough (the RED workflow)
 
 1. Overview, then pick a shipment and click **Simulate**.
 2. Click **1.8 km, no OTP**, then **Submit "Delivered" status**.
 3. Verdict: RED, score about 80 to 95, official status **unchanged** (`OUT_FOR_DELIVERY`).
 4. **Open investigation**: review evidence, then **Request reverification** or **Approve / Reject**.
-5. **TrustTrace**: verify integrity (intact). As admin, tamper with a record, verify again (broken at that record), then restore.
+5. **TrustTrace**: verify integrity (intact). As admin, run the integrity test on a record, verify again (broken at that record), then restore.
 
 ## Honesty notes
 
 - All data is synthetic. Rider locations are simulated, never real GPS.
-- Demo mode is not authentication.
+- Without Clerk keys there is no sign-in; the role switcher is not authentication.
 - The embedded database is per server instance and resets on cold start; use Neon for real persistence.
 
 `npx tsx scripts/check-core.ts` runs a headless smoke test of the GREEN/AMBER/RED workflow and chain tamper detection.
