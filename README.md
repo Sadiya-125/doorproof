@@ -17,7 +17,7 @@ DoorProof is a verification layer that sits between a rider's "Delivered" tap an
 - **Rider Simulator** (`/rider`): pick a shipment, simulate location (labelled simulated), OTP, photo; GREEN/AMBER/RED presets; live verdict with score, checks, reasons, next action and the TrustTrace hash.
 - **Verification Centre** (`/verification`): every decision; AMBER claims awaiting customer WhatsApp confirmation.
 - **Fraud Investigation Centre** (`/investigations`): queue, evidence viewer, history, approve / reject / request reverification. Every action updates the DB and appends a ledger event.
-- **TrustTrace** (`/trusttrace`): SHA-256 hash-chained evidence ledger with a server-side integrity check and an admin-only tamper demonstration.
+- **TrustTrace** (`/trusttrace`): SHA-256 hash-chained evidence ledger with a server-side integrity check and an admin-only integrity test.
 - **Predictive Delivery Intelligence** (`/predictive`): deterministic weighted model (failed attempts, route deviation, timing, submission bursts, dispute exposure) plus rider/customer relationship analysis. Not a trained ML model.
 - **Settings** (`/settings`): integration status, access role (when Clerk is not configured), dataset reset.
 
