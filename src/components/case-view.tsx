@@ -26,8 +26,9 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="font-display text-2xl font-semibold">{d.shipment.id}</h1>
         <span className="text-sm text-slate-500">{d.shipment.awb}</span>
-        <StatusBadge s={d.shipment.status} /><VerificationBadge s={d.shipment.verificationState} />
-        {inv ? <InvBadge s={inv.status} /> : null}
+        <StatusBadge s={d.shipment.status} />
+        {/* While a case is open its badge already says where the shipment stands, so the verification badge would repeat it. */}
+        {inv && open ? <InvBadge s={inv.status} /> : <><VerificationBadge s={d.shipment.verificationState} />{inv ? <InvBadge s={inv.status} /> : null}</>}
         {focusAttempt ? <ClaimBadge c={focusAttempt.claimedStatus} /> : null}
         <div className="ml-auto flex gap-2">
           {d.shipment.status === "OUT_FOR_DELIVERY" ? <Link href={`/rider?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Open in Rider App</Link> : null}
