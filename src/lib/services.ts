@@ -3,7 +3,8 @@ import type { DB } from "./db";
 import { callLogs, customers, deliveryAttempts, investigations, riders, shipments, verificationResults } from "./db/schema";
 import { haversineM } from "./geo";
 import { newId, istHour } from "./ids";
-import { assessRisk, type CallEvidence, type ClaimType, type RiskResult } from "./risk";
+import { assessRisk, GEOFENCE_M, GPS_MAX_AGE_SEC, type CallEvidence, type ClaimType, type RiskResult } from "./risk";
+import { randomInt } from "node:crypto";
 import { appendEvent } from "./ledger";
 import { sendMessage } from "./comm";
 
@@ -12,13 +13,20 @@ export interface AttemptInput {
   lat: number;
   lng: number;
   locationSource?: "device" | "simulated";
+  /** Reported accuracy radius of the device fix, in metres. */
+  accuracyM?: number | null;
+  /** When the device took the fix (epoch ms). */
+  fixAt?: number | null;
   claimType?: ClaimType;
   undeliveredReason?: string | null;
-  proofType?: "photo" | "signature" | null;
   otp?: string | null;
   photoData?: string | null;
   photoHash?: string | null;
+  signatureData?: string | null;
+  signatureHash?: string | null;
   actor: string;
+  /** Human-readable name of the signed-in account behind actor. */
+  actorLabel?: string | null;
   at?: Date;
   forceSimulatedComms?: boolean;
 }
@@ -30,12 +38,18 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const { s, c } = row;
   if (s.status === "DELIVERED") throw new Error("Shipment is already verified as delivered");
   const claimType: ClaimType = input.claimType ?? "DELIVERED";
-  const hasProof = !!(input.photoData || input.photoHash);
-  const proofType = hasProof ? (input.proofType ?? "photo") : null;
+  const hasPhoto = !!(input.photoData || input.photoHash);
+  const hasSignature = claimType === "DELIVERED" && !!(input.signatureData || input.signatureHash);
+  const proofType = hasPhoto && hasSignature ? "photo+signature" : hasPhoto ? "photo" : hasSignature ? "signature" : null;
+  const source = input.locationSource ?? "simulated";
+  const fixAt = source === "device" && input.fixAt ? new Date(input.fixAt) : null;
+  const gpsFixAgeSec = fixAt ? Math.max(0, Math.round((at.getTime() - fixAt.getTime()) / 1000)) : null;
+  const [rider] = await db.select({ name: riders.name }).from(riders).where(eq(riders.id, s.riderId)).limit(1);
 
   const distanceM = haversineM(input.lat, input.lng, c.lat, c.lng);
   const otpProvided = claimType === "DELIVERED" && !!input.otp && input.otp.trim().length > 0;
   const otpValid = otpProvided && input.otp!.trim() === s.otp;
+  const otpAgeSec = s.otpIssuedAt ? Math.round((at.getTime() - new Date(s.otpIssuedAt).getTime()) / 1000) : null;
 
   const [lastByRider] = await db.select({ createdAt: deliveryAttempts.createdAt }).from(deliveryAttempts).where(eq(deliveryAttempts.riderId, s.riderId)).orderBy(desc(deliveryAttempts.createdAt)).limit(1);
   const [{ reds }] = await db.select({ reds: count() }).from(verificationResults).innerJoin(deliveryAttempts, eq(deliveryAttempts.id, verificationResults.attemptId)).where(and(eq(deliveryAttempts.riderId, s.riderId), eq(verificationResults.decision, "RED")));
@@ -51,15 +65,20 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
 
   const secondsSince = lastByRider ? Math.round((at.getTime() - new Date(lastByRider.createdAt).getTime()) / 1000) : null;
   const risk: RiskResult = assessRisk({
-    claimType, distanceM, otpProvided, otpValid, proofType, call: claimType === "UNDELIVERED" ? call : null,
+    claimType, submittedBy: input.actorLabel ?? null, assignedRider: `${rider?.name ?? s.riderId} (${s.riderId})`,
+    distanceM, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAgeSec,
+    otpProvided, otpValid, otpAgeSec: otpAgeSec !== null && otpAgeSec >= 0 ? otpAgeSec : null,
+    hasPhoto, hasSignature, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null,
+    call: claimType === "UNDELIVERED" ? call : null,
     submittedHour: istHour(at),
     secondsSinceRiderLastSubmission: secondsSince !== null && secondsSince >= 0 ? secondsSince : null,
     riderRecentRedCount: Number(reds), customerDisputes: c.disputes, priorAttemptsOnShipment: Number(prior),
   });
 
   const attemptId = newId("att");
-  const photoRef = hasProof ? `sha256:${input.photoHash ?? "unhashed"}` : null;
-  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: input.locationSource ?? "simulated", distanceM, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
+  const photoRef = hasPhoto ? `sha256:${input.photoHash ?? "unhashed"}` : null;
+  const signatureRef = hasSignature ? `sha256:${input.signatureHash ?? "unhashed"}` : null;
+  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAt: fixAt, distanceM, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, signatureRef, signatureData: hasSignature ? input.signatureData ?? null : null, submittedBy: input.actor, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
 
   const verificationId = newId("ver");
   await db.insert(verificationResults).values({ id: verificationId, attemptId, shipmentId: s.id, riskScore: risk.score, decision: risk.decision, checks: risk.checks, reasons: risk.reasons, nextAction: risk.nextAction, customerConfirmation: risk.decision === "AMBER" ? "PENDING" : "NOT_REQUIRED", createdAt: at });
@@ -81,17 +100,18 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
     investigationId = newId("inv");
     await db.insert(investigations).values({ id: investigationId, shipmentId: s.id, attemptId, verificationId, status: "OPEN", riskScore: risk.score, createdAt: at, updatedAt: at });
   }
-  await db.update(shipments).set({ status: statusAfter, verificationState, updatedAt: at }).where(eq(shipments.id, s.id));
+  // A used OTP cannot be replayed on a later attempt.
+  await db.update(shipments).set({ status: statusAfter, verificationState, updatedAt: at, ...(otpProvided ? { otpIssuedAt: null } : {}) }).where(eq(shipments.id, s.id));
 
   const ev = await appendEvent(db, {
     eventType: "DELIVERY_ATTEMPT", shipmentId: s.id, actor: input.actor, at,
     data: {
       attemptId, riderId: s.riderId,
       claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null,
-      location: { lat: input.lat, lng: input.lng, source: input.locationSource ?? "simulated" },
-      distanceM, otpResult: claimType === "UNDELIVERED" ? "NOT_APPLICABLE" : otpValid ? "VERIFIED" : otpProvided ? "MISMATCH" : "MISSING",
+      location: { lat: input.lat, lng: input.lng, source, accuracyM: source === "device" ? input.accuracyM ?? null : null, fixAgeSec: gpsFixAgeSec },
+      distanceM, otpResult: claimType === "UNDELIVERED" ? "NOT_APPLICABLE" : risk.checks.find((c) => c.key === "otp")?.status === "pass" ? "VERIFIED" : otpValid ? "EXPIRED_OR_NOT_GEOLOCKED" : otpProvided ? "MISMATCH" : "MISSING",
       proofType, call: claimType === "UNDELIVERED" ? call : null,
-      photoRef, riskScore: risk.score, decision: risk.decision,
+      photoRef, signatureRef, riskScore: risk.score, decision: risk.decision,
       explanation: risk.reasons.join("; "),
       statusBefore, statusAfter, investigationId,
     },
@@ -99,6 +119,33 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   await db.update(deliveryAttempts).set({ eventHash: ev.hash }).where(eq(deliveryAttempts.id, attemptId));
 
   return { attemptId, verificationId, investigationId, claimType, call, distanceM, otpProvided, otpValid, statusBefore, statusAfter, verificationState, risk, event: ev };
+}
+
+export class GeofenceError extends Error {}
+const otpText = (awb: string, code: string) => `Blue Dart: Your delivery OTP for shipment ${awb} is ${code}. It is valid for 10 minutes. Share it with the delivery partner only when you have the parcel in hand.`;
+
+/**
+ * Geo-locked OTP: a code is generated and sent to the customer's WhatsApp only when the rider's
+ * location is inside the delivery geofence. The fix must be fresh and precise enough to trust.
+ */
+export async function issueOtp(db: DB, o: { shipmentId: string; lat: number; lng: number; locationSource: "device" | "simulated"; accuracyM?: number | null; fixAt?: number | null; actor: string; at?: Date; forceSimulated?: boolean }) {
+  const at = o.at ?? new Date();
+  const [row] = await db.select({ s: shipments, c: customers }).from(shipments).innerJoin(customers, eq(customers.id, shipments.customerId)).where(eq(shipments.id, o.shipmentId)).limit(1);
+  if (!row) throw new Error("Shipment not found");
+  const { s, c } = row;
+  if (s.status !== "OUT_FOR_DELIVERY") throw new Error("Shipment is not out for delivery");
+  if (o.locationSource === "device") {
+    const age = o.fixAt ? Math.round((at.getTime() - o.fixAt) / 1000) : null;
+    if (age === null || age > GPS_MAX_AGE_SEC) throw new GeofenceError("The GPS fix is too old. Refresh your location and try again.");
+    if (o.accuracyM == null || o.accuracyM > 500) throw new GeofenceError(`GPS accuracy is ±${o.accuracyM ?? "unknown"} m. Move to open sky and refresh your location.`);
+  }
+  const distanceM = haversineM(o.lat, o.lng, c.lat, c.lng);
+  if (distanceM > GEOFENCE_M) throw new GeofenceError(`You are ${distanceM >= 1000 ? `${(distanceM / 1000).toFixed(1)} km` : `${distanceM} m`} from the address. The OTP is sent only inside the ${GEOFENCE_M} m geofence.`);
+  const otp = String(randomInt(100000, 999999));
+  await db.update(shipments).set({ otp, otpIssuedAt: at, otpIssueDistanceM: distanceM, updatedAt: at }).where(eq(shipments.id, s.id));
+  const sent = await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: o.forceSimulated, body: otpText(s.awb, otp), logBody: otpText(s.awb, "••••••") });
+  await appendEvent(db, { eventType: "OTP_ISSUED", shipmentId: s.id, actor: o.actor, at, data: { channel: "whatsapp", mode: sent.mode, distanceM, location: { lat: o.lat, lng: o.lng, source: o.locationSource, accuracyM: o.accuracyM ?? null } } });
+  return { otp, distanceM, sent };
 }
 
 export function customerPrompt(awb: string, claimType: ClaimType) {
@@ -131,7 +178,7 @@ export async function actOnInvestigation(db: DB, id: string, action: SupervisorA
   return { status, verificationState: vstate, investigationStatus: invStatus };
 }
 
-export async function recordCustomerResponse(db: DB, verificationId: string, response: "CONFIRMED" | "DENIED", actor: string) {
+export async function recordCustomerResponse(db: DB, verificationId: string, response: "CONFIRMED" | "DENIED", actor: string, channel: "whatsapp" | "staff" = "whatsapp") {
   const [v] = await db.select().from(verificationResults).where(eq(verificationResults.id, verificationId)).limit(1);
   if (!v) throw new Error("Verification not found");
   if (v.customerConfirmation !== "PENDING") throw new Error("No pending confirmation");
@@ -149,6 +196,6 @@ export async function recordCustomerResponse(db: DB, verificationId: string, res
     await db.update(customers).set({ disputes: sql`${customers.disputes} + 1` }).where(eq(customers.id, s.customerId));
   }
   await db.update(shipments).set({ status, verificationState: vstate, updatedAt: now }).where(eq(shipments.id, s.id));
-  await appendEvent(db, { eventType: `CUSTOMER_${response}`, shipmentId: s.id, actor, at: now, data: { verificationId, channel: "whatsapp", statusBefore: s.status, statusAfter: status, investigationId } });
+  await appendEvent(db, { eventType: `CUSTOMER_${response}`, shipmentId: s.id, actor, at: now, data: { verificationId, channel, statusBefore: s.status, statusAfter: status, investigationId } });
   return { status, verificationState: vstate };
 }

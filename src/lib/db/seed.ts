@@ -1,8 +1,8 @@
-// SYNTHETIC REFERENCE DATASET. All people, phones, addresses and shipments are fictional.
+// Reference dataset for the operations views. People, phones, addresses and shipments are fictional; accounts are not seeded.
 import type { DB } from "./index";
-import { customers, riders, shipments, users } from "./schema";
+import { customers, riders, shipments } from "./schema";
 import { offsetM } from "../geo";
-import { submitAttempt, actOnInvestigation, recordCustomerResponse } from "../services";
+import { submitAttempt, actOnInvestigation, recordCustomerResponse, issueOtp } from "../services";
 import { sendDoorstepPing } from "../calls";
 import { eq } from "drizzle-orm";
 import { withSeededIds } from "../ids";
@@ -37,12 +37,7 @@ async function seedData(db: DB) {
   const r = rng(42);
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
 
-  await db.insert(users).values([
-    { id: "usr_admin", name: "Operations Administrator", email: "admin@doorproof.local", role: "admin" },
-    { id: "usr_supervisor", name: "Hub Supervisor", email: "supervisor@doorproof.local", role: "supervisor" },
-    { id: "usr_rider", name: "Field Rider", email: "rider@doorproof.local", role: "rider" },
-  ]);
-
+  // Accounts are not seeded: the users table holds only people who actually sign in.
   const riderRows = RIDERS.map((name, i) => ({
     id: `RDR-${String(i + 1).padStart(2, "0")}`,
     name, phone: `+9190000${String(10000 + i).slice(-5)}`,
@@ -101,7 +96,7 @@ async function seedData(db: DB) {
     const s = shipRows[p.idx];
     const c = custRows.find((x) => x.id === s.customerId)!;
     let loc = offsetM(c.lat, c.lng, 5 + r() * 60);
-    let otp: string | null = s.otp;
+    let otp: string | null = "issue";
     let photo: string | null = "seed-photo";
     if (p.kind === "amber") { loc = offsetM(c.lat, c.lng, 220 + r() * 200); otp = null; }
     if (p.kind === "red" || p.kind === "red-burst") {
@@ -112,15 +107,21 @@ async function seedData(db: DB) {
     const undelivered = p.kind === "undel-ok" || p.kind === "undel-fake";
     if (p.kind === "undel-ok") {
       otp = null;
-      await sendDoorstepPing(db, { shipmentId: s.id, actor: `seed:${s.riderId}`, historical: true, at: new Date(at.getTime() - 4 * 60000) });
+      await sendDoorstepPing(db, { shipmentId: s.id, actor: `rider:${s.riderId}`, historical: true, at: new Date(at.getTime() - 4 * 60000) });
     }
     if (p.kind === "undel-fake") { otp = null; photo = null; loc = offsetM(c.lat, c.lng, 2600 + r() * 1500); }
+    const actor = `rider:${s.riderId}`;
+    const actorLabel = `${riderRows.find((x) => x.id === s.riderId)!.name} (rider)`;
+    // Geo-locked OTP: issued from the doorstep three minutes before the status, as the rider app does.
+    if (otp === "issue") otp = (await issueOtp(db, { shipmentId: s.id, lat: loc.lat, lng: loc.lng, locationSource: "simulated", actor, at: new Date(at.getTime() - 3 * 60000), forceSimulated: true })).otp;
+    const fp = (kind: string) => createHash("sha256").update(`${kind}|${s.id}|${at.toISOString()}|${s.riderId}`).digest("hex");
     const res = await submitAttempt(db, {
       claimType: undelivered ? "UNDELIVERED" : "DELIVERED", undeliveredReason: undelivered ? "Customer not available" : null,
-      proofType: photo ? "photo" : null,
-      shipmentId: s.id, lat: loc.lat, lng: loc.lng, otp,
-      // Historical records keep only the SHA-256 fingerprint of the proof image, not the image itself.
-      photoData: null, photoHash: photo ? createHash("sha256").update(`${s.id}|${at.toISOString()}|${s.riderId}`).digest("hex") : null, actor: `seed:${s.riderId}`, at, forceSimulatedComms: true,
+      shipmentId: s.id, lat: loc.lat, lng: loc.lng, locationSource: "simulated", otp,
+      // Historical records keep only the SHA-256 fingerprints of the proof images, not the images themselves.
+      photoData: null, photoHash: photo ? fp("photo") : null,
+      signatureHash: p.kind === "green" || p.kind === "amber" ? fp("signature") : null,
+      actor, actorLabel, at, forceSimulatedComms: true,
     }).catch(() => null);
     if (res) created.push({ kind: p.kind, shipmentId: s.id, investigationId: res.investigationId, verificationId: res.verificationId });
   }
@@ -128,12 +129,12 @@ async function seedData(db: DB) {
   // Resolve some history so the investigation centre shows a realistic mix.
   const reds = created.filter((c) => c.investigationId && c.kind !== "undel-fake");
   for (const [i, c] of reds.entries()) {
-    if (i % 3 === 0) await actOnInvestigation(db, c.investigationId!, "reject", "Rider GPS trail inconsistent with address.", "seed:supervisor");
-    else if (i % 3 === 1 && i < reds.length - 2) await actOnInvestigation(db, c.investigationId!, "reverify", "Asked rider to return with OTP.", "seed:supervisor");
+    if (i % 3 === 0) await actOnInvestigation(db, c.investigationId!, "reject", "Rider GPS trail inconsistent with address.", "supervisor:hub");
+    else if (i % 3 === 1 && i < reds.length - 2) await actOnInvestigation(db, c.investigationId!, "reverify", "Asked rider to return with OTP.", "supervisor:hub");
   }
   const ambers = created.filter((c) => c.kind === "amber");
   for (const [i, a] of ambers.entries()) {
     const [v] = await db.select().from(verificationResults).where(eq(verificationResults.id, a.verificationId));
-    if (v?.customerConfirmation === "PENDING" && i % 2 === 0) await recordCustomerResponse(db, a.verificationId, "CONFIRMED", "seed:customer");
+    if (v?.customerConfirmation === "PENDING" && i % 2 === 0) await recordCustomerResponse(db, a.verificationId, "CONFIRMED", "customer:whatsapp");
   }
 }

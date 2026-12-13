@@ -11,10 +11,11 @@ import { DecisionBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import type { ChainVerification } from "@/lib/chain";
 import { fmtDist, fmtTime } from "@/lib/utils";
+import { actorName } from "@/lib/actor-name";
 
 interface Ev { seq: number; eventType: string; shipmentId: string | null; actor: string; payload: Record<string, unknown>; prevHash: string; hash: string; createdAt: string }
 
-export function TrustTraceView({ events, initial, filter, isAdmin }: { events: Ev[]; initial: ChainVerification; filter: string; isAdmin: boolean }) {
+export function TrustTraceView({ events, initial, filter, isAdmin, names }: { events: Ev[]; initial: ChainVerification; filter: string; isAdmin: boolean; names: Record<string, string> }) {
   const router = useRouter();
   const [v, setV] = useState<ChainVerification & { verifiedAt?: string }>(initial);
   const [q, setQ] = useState(filter);
@@ -30,8 +31,11 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
     const r = await fetch("/api/trusttrace/verify"); const j = await r.json();
     if (!r.ok) { setErr(j.error); return; } setV(j);
   });
+  // After an edit or a restore, re-hash the whole chain so the banner reflects the database as it is now.
   const refreshAfterEdit = async () => {
-    const vr = await fetch("/api/trusttrace/verify"); setV(await vr.json()); router.refresh();
+    const vr = await fetch("/api/trusttrace/verify"); const j = await vr.json();
+    if (vr.ok) setV(j); else setErr(j.error ?? "Integrity check failed to run");
+    router.refresh();
   };
 
   return (
@@ -50,10 +54,12 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
       {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Card><CardHeader><CardTitle>Evidence chain</CardTitle><CardDescription>{events.length} events, newest first</CardDescription></CardHeader>
-          <CardContent>
+        <Card className="flex flex-col"><CardHeader><CardTitle>Evidence chain</CardTitle><CardDescription>{events.length} events, newest first</CardDescription></CardHeader>
+          <CardContent className="flex min-h-0 flex-1 flex-col">
             <div className="relative mb-3"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" /><Input aria-label="Filter events" className="pl-8" placeholder="Filter by shipment ID or event type" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-            <ol className="max-h-[560px] space-y-1.5 overflow-y-auto pr-1">
+            {/* The list fills the height of the inspector beside it and scrolls, instead of leaving a gap. */}
+            <div className="relative h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1">
+            <ol className="absolute inset-0 space-y-1.5 overflow-y-auto pr-1">
               {shown.map((e) => (
                 <li key={e.seq}>
                   <button onClick={() => setSel(e.seq)} className={`w-full rounded-lg border p-2.5 text-left text-sm transition-colors ${selected?.seq === e.seq ? "border-slate-900 bg-slate-50" : "border-slate-100 hover:bg-slate-50"} ${broken.has(e.seq) ? "border-red-400 bg-red-50" : ""}`}>
@@ -64,18 +70,19 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
               ))}
               {shown.length === 0 ? <li className="py-6 text-center text-sm text-slate-500">No events match.</li> : null}
             </ol>
+            </div>
           </CardContent></Card>
 
-        <Card><CardHeader><CardTitle>Record inspector</CardTitle><CardDescription>{selected ? `Event #${selected.seq} · ${fmtTime(selected.createdAt)} · ${selected.actor}` : "Select an event"}</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle>Record inspector</CardTitle><CardDescription>{selected ? `Event #${selected.seq} · ${fmtTime(selected.createdAt)} · ${actorName(selected.actor, names)}` : "Select an event"}</CardDescription></CardHeader>
           <CardContent className="space-y-3">
             {selected ? <>
               {selected.shipmentId ? <Link href={`/shipments/${selected.shipmentId}`} className="text-sm font-medium text-blue-700 hover:underline">Open shipment {selected.shipmentId}</Link> : null}
               <dl className="grid grid-cols-2 gap-2 text-sm">
-                {"riderId" in selected.payload ? <Field k="Rider" v={String(selected.payload.riderId)} /> : null}
+                {"riderId" in selected.payload ? <Field k="Rider" v={names[`rider:${selected.payload.riderId}`] ?? String(selected.payload.riderId)} /> : null}
                 {"distanceM" in selected.payload ? <Field k="Distance from destination" v={fmtDist(Number(selected.payload.distanceM))} /> : null}
                 {"otpResult" in selected.payload ? <Field k="OTP result" v={String(selected.payload.otpResult)} /> : null}
                 {"riskScore" in selected.payload ? <Field k="Risk score" v={String(selected.payload.riskScore)} /> : null}
-                {"photoRef" in selected.payload ? <Field k="Photo reference" v={String(selected.payload.photoRef ?? "none")} /> : null}
+                {"proofType" in selected.payload ? <Field k="Proof captured" v={String(selected.payload.proofType ?? "none").replace("+", " and ")} /> : null}
                 {"statusAfter" in selected.payload ? <Field k="Status before → after" v={`${selected.payload.statusBefore} → ${selected.payload.statusAfter}`} /> : null}
               </dl>
               <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-slate-200">{JSON.stringify(selected.payload, null, 2)}</pre>

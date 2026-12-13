@@ -8,8 +8,13 @@ export type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const dbMode: "neon" | "embedded" = process.env.DATABASE_URL ? "neon" : "embedded";
 
-const SEED_VERSION = "2026-12-13.3";
-const TRUNCATE_ALL = `TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders, users RESTART IDENTITY CASCADE`;
+const SEED_VERSION = "2026-12-13.4";
+// Signed-in accounts (users) survive a reseed; only the placeholder accounts from older datasets are removed.
+const CLEAR_ALL = [
+  `TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders RESTART IDENTITY CASCADE`,
+  `DELETE FROM users WHERE email LIKE '%@doorproof.local'`,
+];
+async function clearAll(db: DB) { for (const q of CLEAR_ALL) await db.execute(sql.raw(q)); }
 
 const g = globalThis as unknown as { __doorproofDb?: Promise<DB> };
 
@@ -26,7 +31,7 @@ async function create(): Promise<DB> {
     db = drizzle(new PGlite(), { schema }) as unknown as DB;
   }
   // Skip the idempotent DDL when the latest schema is already in place (saves round trips on Neon cold starts).
-  const probe = await db.execute(sql.raw(`select to_regclass('public.call_logs') is not null as ready`));
+  const probe = await db.execute(sql.raw(`select exists(select 1 from information_schema.columns where table_name = 'shipments' and column_name = 'otp_issue_distance_m') as ready`));
   const rows = (probe as unknown as { rows?: { ready: boolean }[] }).rows ?? (probe as unknown as { ready: boolean }[]);
   if (!rows[0]?.ready) for (const stmt of DDL) await db.execute(sql.raw(stmt));
   // Dataset version: bump SEED_VERSION when the reference dataset changes, and every instance reseeds once.
@@ -37,7 +42,7 @@ async function create(): Promise<DB> {
   if (Number(n) === 0 || meta !== SEED_VERSION) {
     const { seed } = await import("./seed");
     try {
-      if (Number(n) > 0) await db.execute(sql.raw(TRUNCATE_ALL));
+      if (Number(n) > 0) await clearAll(db);
       await seed(db);
       await db.execute(sql.raw(`INSERT INTO app_meta (key, value) VALUES ('seed_version', '${SEED_VERSION}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`));
     } catch (e) {
@@ -60,7 +65,7 @@ export function getDb(): Promise<DB> {
 
 export async function resetDb(): Promise<void> {
   const db = await getDb();
-  await db.execute(sql.raw(TRUNCATE_ALL));
+  await clearAll(db);
   const { seed } = await import("./seed");
   await seed(db);
 }

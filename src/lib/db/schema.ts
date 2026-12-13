@@ -42,6 +42,9 @@ export const shipments = pgTable("shipments", {
   // DoorProof verification overlay. Never overwrites status on its own.
   verificationState: text("verification_state").notNull().default("NONE"), // NONE | VERIFIED | AWAITING_CONFIRMATION | HELD_FOR_INVESTIGATION | REVERIFY_REQUIRED | CLAIM_REJECTED
   otp: text("otp").notNull(),
+  // Geo-locked OTP: when and how far from the address the current code was issued (null until one is issued in the geofence).
+  otpIssuedAt: timestamp("otp_issued_at", { withTimezone: true }),
+  otpIssueDistanceM: integer("otp_issue_distance_m"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -58,11 +61,16 @@ export const deliveryAttempts = pgTable("delivery_attempts", {
   lat: doublePrecision("lat").notNull(),
   lng: doublePrecision("lng").notNull(),
   locationSource: text("location_source").notNull(), // simulated | device
+  gpsAccuracyM: integer("gps_accuracy_m"),
+  gpsFixAt: timestamp("gps_fix_at", { withTimezone: true }),
   distanceM: integer("distance_m").notNull(),
   otpProvided: boolean("otp_provided").notNull(),
   otpValid: boolean("otp_valid").notNull(),
   photoRef: text("photo_ref"),
   photoData: text("photo_data"),
+  signatureData: text("signature_data"),
+  signatureRef: text("signature_ref"),
+  submittedBy: text("submitted_by"),
   claimedStatus: text("claimed_status").notNull(), // DELIVERED | UNDELIVERED
   undeliveredReason: text("undelivered_reason"),
   proofType: text("proof_type"), // photo | signature | null
