@@ -11,8 +11,8 @@ export interface MapPoint { lat: number; lng: number; color: string; title: stri
 export interface MapCircle { lat: number; lng: number; radiusM: number; color: string }
 export interface MapLine { from: { lat: number; lng: number }; to: { lat: number; lng: number }; color: string }
 
-function styleUrl(satellite: boolean) {
-  if (MAPTILER) return `https://api.maptiler.com/maps/${satellite ? "hybrid" : "streets-v2"}/style.json?key=${MAPTILER}`;
+function styleUrl(satellite: boolean, forceOsm = false) {
+  if (MAPTILER && !forceOsm) return `https://api.maptiler.com/maps/${satellite ? "hybrid" : "streets-v2"}/style.json?key=${MAPTILER}`;
   // Without a MapTiler key: plain OpenStreetMap raster tiles.
   return {
     version: 8 as const,
@@ -75,7 +75,12 @@ export function MapView({ points, circles = [], lines = [], center, height = 260
         const map = new Map({ container: ref.current, style: styleUrl(satellite), center: [center.lng, center.lat], zoom, attributionControl: { compact: true } });
         map.addControl(new NavigationControl({ showCompass: false }), "top-right");
         map.on("load", () => { if (!cancelled) setReady((n) => n + 1); });
-        map.on("error", () => { if (!cancelled && !map.loaded()) setErr("Map tiles could not load. Check the MapTiler key and its allowed origins."); });
+        let fellBack = false;
+        map.on("error", () => {
+          if (cancelled || map.loaded()) return;
+          // MapTiler style refused (bad key or origin): fall back to OpenStreetMap tiles so the map still shows.
+          if (MAPTILER && !fellBack) { fellBack = true; map.setStyle(styleUrl(false, true)); setErr("MapTiler tiles could not load, showing OpenStreetMap. Check the key's allowed origins."); }
+        });
         mapRef.current = map;
       } catch (e) { if (!cancelled) setErr((e as Error).message); }
     })();
@@ -123,7 +128,8 @@ export function MapView({ points, circles = [], lines = [], center, height = 260
 
   return (
     <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100" style={{ height }}>
-      <div ref={ref} role="region" aria-label={label} className="absolute inset-0" />
+      {/* Inline style: MapLibre's unlayered .maplibregl-map rule (position: relative) would override a Tailwind class and collapse the map to 0 px. */}
+      <div ref={ref} role="region" aria-label={label} style={{ position: "absolute", inset: 0 }} />
       <button type="button" onClick={() => { setReady(0); setSatellite((v) => !v); }} disabled={!MAPTILER}
         className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded-md bg-white/95 px-2 py-1 text-xs font-medium text-blue-800 shadow disabled:hidden">
         <Layers className="size-3.5" />{satellite ? "Streets" : "Satellite"}
