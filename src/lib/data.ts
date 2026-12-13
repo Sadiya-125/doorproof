@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, desc, eq } from "drizzle-orm";
 import { getDb } from "./db";
-import { customers, deliveryAttempts, investigations, riders, shipments, verificationResults, auditEvents, communicationLogs } from "./db/schema";
+import { customers, deliveryAttempts, investigations, riders, shipments, verificationResults, auditEvents, communicationLogs, callLogs } from "./db/schema";
 
 export async function loadCore() {
   const db = await getDb();
@@ -9,7 +9,7 @@ export async function loadCore() {
     db.select().from(shipments).orderBy(asc(shipments.id)),
     db.select().from(riders).orderBy(asc(riders.id)),
     db.select().from(customers),
-    db.select({ id: deliveryAttempts.id, shipmentId: deliveryAttempts.shipmentId, riderId: deliveryAttempts.riderId, distanceM: deliveryAttempts.distanceM, otpProvided: deliveryAttempts.otpProvided, otpValid: deliveryAttempts.otpValid, photoRef: deliveryAttempts.photoRef, createdAt: deliveryAttempts.createdAt }).from(deliveryAttempts).orderBy(desc(deliveryAttempts.createdAt)),
+    db.select({ id: deliveryAttempts.id, shipmentId: deliveryAttempts.shipmentId, riderId: deliveryAttempts.riderId, distanceM: deliveryAttempts.distanceM, otpProvided: deliveryAttempts.otpProvided, otpValid: deliveryAttempts.otpValid, photoRef: deliveryAttempts.photoRef, claimedStatus: deliveryAttempts.claimedStatus, undeliveredReason: deliveryAttempts.undeliveredReason, proofType: deliveryAttempts.proofType, callId: deliveryAttempts.callId, lat: deliveryAttempts.lat, lng: deliveryAttempts.lng, createdAt: deliveryAttempts.createdAt }).from(deliveryAttempts).orderBy(desc(deliveryAttempts.createdAt)),
     db.select({ id: verificationResults.id, attemptId: verificationResults.attemptId, shipmentId: verificationResults.shipmentId, riskScore: verificationResults.riskScore, decision: verificationResults.decision, customerConfirmation: verificationResults.customerConfirmation, createdAt: verificationResults.createdAt, reasons: verificationResults.reasons, nextAction: verificationResults.nextAction }).from(verificationResults).orderBy(desc(verificationResults.createdAt)),
     db.select().from(investigations).orderBy(desc(investigations.createdAt)),
   ]);
@@ -22,7 +22,7 @@ export async function loadShipmentDetail(id: string) {
   const db = await getDb();
   const [s] = await db.select().from(shipments).where(eq(shipments.id, id));
   if (!s) return null;
-  const [[c], [r], att, ver, inv, events, comms] = await Promise.all([
+  const [[c], [r], att, ver, inv, events, comms, calls] = await Promise.all([
     db.select().from(customers).where(eq(customers.id, s.customerId)),
     db.select().from(riders).where(eq(riders.id, s.riderId)),
     db.select().from(deliveryAttempts).where(eq(deliveryAttempts.shipmentId, id)).orderBy(desc(deliveryAttempts.createdAt)),
@@ -30,8 +30,9 @@ export async function loadShipmentDetail(id: string) {
     db.select().from(investigations).where(eq(investigations.shipmentId, id)).orderBy(desc(investigations.createdAt)),
     db.select().from(auditEvents).where(eq(auditEvents.shipmentId, id)).orderBy(asc(auditEvents.seq)),
     db.select().from(communicationLogs).where(eq(communicationLogs.shipmentId, id)).orderBy(desc(communicationLogs.createdAt)),
+    db.select().from(callLogs).where(eq(callLogs.shipmentId, id)).orderBy(desc(callLogs.createdAt)),
   ]);
-  return { shipment: s, customer: c, rider: r, attempts: att, verifications: ver, investigations: inv, events, comms };
+  return { shipment: s, customer: c, rider: r, attempts: att, verifications: ver, investigations: inv, events, comms, calls };
 }
 
 export function tableRows(d: Core) {

@@ -1,12 +1,22 @@
 import { getSession, clerkEnabled } from "@/lib/auth";
 import { dbMode } from "@/lib/db";
 import { twilioMode } from "@/lib/comm";
+import { voiceMode } from "@/lib/calls";
 import { Nav } from "./nav";
 import { ShieldCheck } from "lucide-react";
+import { getDb } from "@/lib/db";
+import { investigations, verificationResults } from "@/lib/db/schema";
+import { count, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await getSession();
+  const db = await getDb();
+  const [[{ inv }], [{ ver }]] = await Promise.all([
+    db.select({ inv: count() }).from(investigations).where(inArray(investigations.status, ["OPEN", "REVERIFY_REQUESTED"])),
+    db.select({ ver: count() }).from(verificationResults).where(eq(verificationResults.customerConfirmation, "PENDING")),
+  ]);
+  const openExceptions = Number(inv) + Number(ver);
   let userButton: React.ReactNode = null;
   if (clerkEnabled) {
     const { UserButton } = await import("@clerk/nextjs");
@@ -14,28 +24,29 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
   }
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-[#0b1630] text-slate-300 md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-gradient-to-b from-blue-900 to-blue-950 text-blue-100 md:flex">
         <Link href="/" className="flex items-center gap-2.5 px-5 py-5">
-          <span className="grid size-8 place-items-center rounded-lg bg-emerald-500/15 text-emerald-400"><ShieldCheck className="size-5" /></span>
+          <span className="grid size-8 place-items-center rounded-lg bg-emerald-500 text-white"><ShieldCheck className="size-5" /></span>
           <span>
             <span className="block font-display text-lg font-semibold leading-tight text-white">DoorProof</span>
-            <span className="block text-[11px] text-slate-400">Delivery trust layer</span>
+            <span className="block text-[11px] text-blue-200">for Blue Dart</span>
           </span>
         </Link>
-        <Nav />
+        <Nav openExceptions={openExceptions} />
         <div className="mt-auto border-t border-white/10 p-4 text-xs">
-          <div className="text-slate-400">Signed in as</div>
+          <div className="text-blue-200">Signed in as</div>
           <div className="mt-0.5 flex items-center justify-between gap-2 text-white">{session?.name ?? "Guest"} {userButton}</div>
-          <div className="mt-1 capitalize text-slate-400">Role: {session?.role ?? "none"}</div>
-          <div className="mt-3 space-y-0.5 text-[11px] text-slate-500">
+          <div className="mt-1 capitalize text-blue-200">Role: {session?.role ?? "none"}</div>
+          <div className="mt-3 space-y-0.5 text-[11px] text-blue-300">
             <div>Rider location: simulated</div>
-            {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : null}
+            {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : <div>WhatsApp: Twilio live</div>}
+            {voiceMode === "simulated" ? <div>Masked calls: simulated</div> : null}
             {dbMode === "embedded" ? <div>Storage: in-memory</div> : null}
           </div>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="md:hidden"><Nav mobile /></div>
+        <div className="md:hidden"><Nav mobile openExceptions={openExceptions} /></div>
         <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
       </div>
     </div>

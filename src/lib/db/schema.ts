@@ -63,7 +63,10 @@ export const deliveryAttempts = pgTable("delivery_attempts", {
   otpValid: boolean("otp_valid").notNull(),
   photoRef: text("photo_ref"),
   photoData: text("photo_data"),
-  claimedStatus: text("claimed_status").notNull(),
+  claimedStatus: text("claimed_status").notNull(), // DELIVERED | UNDELIVERED
+  undeliveredReason: text("undelivered_reason"),
+  proofType: text("proof_type"), // photo | signature | null
+  callId: text("call_id"),
   eventHash: text("event_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("attempts_shipment_idx").on(t.shipmentId), index("attempts_rider_idx").on(t.riderId), index("attempts_created_idx").on(t.createdAt)]);
@@ -118,3 +121,17 @@ export const communicationLogs = pgTable("communication_logs", {
   providerId: text("provider_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("comm_shipment_idx").on(t.shipmentId)]);
+
+// Masked rider-to-customer calls. Used to validate that a genuine contact attempt preceded an UNDELIVERED status.
+export const callLogs = pgTable("call_logs", {
+  id: text("id").primaryKey(),
+  shipmentId: text("shipment_id").notNull().references(() => shipments.id),
+  riderId: text("rider_id").notNull().references(() => riders.id),
+  maskedNumber: text("masked_number").notNull(),
+  outcome: text("outcome").notNull(), // answered | no_answer | busy | failed | initiated
+  ringSeconds: integer("ring_seconds").notNull().default(0),
+  talkSeconds: integer("talk_seconds").notNull().default(0),
+  mode: text("mode").notNull(), // live | simulated
+  providerId: text("provider_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("calls_shipment_idx").on(t.shipmentId)]);

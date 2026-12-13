@@ -7,14 +7,14 @@ import { Badge } from "@/components/ui/badge";
 import { ScoreBars } from "@/components/charts";
 export const dynamic = "force-dynamic";
 
-export default async function Predictive() {
+export default async function Insights() {
   const d = await loadCore();
   const risks = riderRisk(d);
   const rel = relationships(d);
   const top = risks[0];
   return (
     <div className="dp-rise space-y-4">
-      <PageHeader title="Predictive Delivery Intelligence" subtitle="An explainable, deterministic risk indicator built from persisted delivery history. Every point traces to a named factor; this is a weighted rule model, not a trained ML model." />
+      <PageHeader title="Insights" subtitle="Which riders and rider-customer pairs to watch, from stored delivery history. Every point traces to a named factor. This is a transparent weighted rule model, not a trained ML model." />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2"><CardHeader><CardTitle>Rider risk indicator</CardTitle><CardDescription>Score 0 to 100 · LOW below 25 · ELEVATED 25 to 49 · HIGH 50 and above</CardDescription></CardHeader>
           <CardContent><ScoreBars data={risks.map((r) => ({ name: r.name.split(" ")[0], score: r.score }))} /></CardContent></Card>
@@ -29,7 +29,7 @@ export default async function Predictive() {
         <CardContent>
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Score</th><th className="px-3 py-2.5">Failed attempts</th><th className="px-3 py-2.5">Route deviation</th><th className="px-3 py-2.5">Timing</th><th className="px-3 py-2.5">Bursts</th><th className="px-3 py-2.5">Disputes</th></tr></thead>
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Score</th><th className="px-3 py-2.5">Failed attempts</th><th className="px-3 py-2.5">Route deviation</th><th className="px-3 py-2.5">Undelivered, no call</th><th className="px-3 py-2.5">Timing</th><th className="px-3 py-2.5">Bursts</th><th className="px-3 py-2.5">Disputes</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {risks.map((r) => (
                   <tr key={r.id}>
@@ -48,7 +48,7 @@ export default async function Predictive() {
             <div className="grid gap-2 md:grid-cols-2">
               {rel.map((p) => (
                 <div key={p.rider + p.customer} className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 text-sm">
-                  <span className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white">{p.rider}</span>
+                  <span className="rounded-md bg-blue-800 px-2 py-1 text-xs text-white">{p.rider}</span>
                   <span className="relative h-px flex-1 bg-slate-300"><span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-white px-1 text-[10px] text-red-600">{p.red} RED · {p.amber} AMBER</span></span>
                   <span className="rounded-md bg-slate-100 px-2 py-1 text-xs">{p.customer}{p.disputes ? ` · ${p.disputes} disputes` : ""}</span>
                   <span className="flex flex-col text-[10px]">{p.shipments.map((s) => <Link key={s} href={`/shipments/${s}`} className="text-blue-700 hover:underline">{s}</Link>)}</span>
@@ -65,7 +65,7 @@ function FactorBar({ f }: { f: { label: string; points: number; max: number; det
   return (
     <div>
       <div className="flex justify-between text-xs"><span className="text-slate-700">{f.label}</span><span className="tabular-nums text-slate-500">{f.points}/{f.max}</span></div>
-      <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className="h-1.5 rounded-full bg-slate-800" style={{ width: `${(f.points / f.max) * 100}%` }} /></div>
+      <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className="h-1.5 rounded-full bg-blue-600" style={{ width: `${(f.points / f.max) * 100}%` }} /></div>
       <div className="mt-0.5 text-[11px] text-slate-500">{f.detail}</div>
     </div>
   );

@@ -10,6 +10,19 @@ CREATE TABLE "audit_events" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "call_logs" (
+	"id" text PRIMARY KEY NOT NULL,
+	"shipment_id" text NOT NULL,
+	"rider_id" text NOT NULL,
+	"masked_number" text NOT NULL,
+	"outcome" text NOT NULL,
+	"ring_seconds" integer DEFAULT 0 NOT NULL,
+	"talk_seconds" integer DEFAULT 0 NOT NULL,
+	"mode" text NOT NULL,
+	"provider_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "communication_logs" (
 	"id" text PRIMARY KEY NOT NULL,
 	"shipment_id" text,
@@ -47,6 +60,9 @@ CREATE TABLE "delivery_attempts" (
 	"photo_ref" text,
 	"photo_data" text,
 	"claimed_status" text NOT NULL,
+	"undelivered_reason" text,
+	"proof_type" text,
+	"call_id" text,
 	"event_hash" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -110,6 +126,8 @@ CREATE TABLE "verification_results" (
 );
 --> statement-breakpoint
 ALTER TABLE "audit_events" ADD CONSTRAINT "audit_events_shipment_id_shipments_id_fk" FOREIGN KEY ("shipment_id") REFERENCES "public"."shipments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "call_logs" ADD CONSTRAINT "call_logs_shipment_id_shipments_id_fk" FOREIGN KEY ("shipment_id") REFERENCES "public"."shipments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "call_logs" ADD CONSTRAINT "call_logs_rider_id_riders_id_fk" FOREIGN KEY ("rider_id") REFERENCES "public"."riders"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "communication_logs" ADD CONSTRAINT "communication_logs_shipment_id_shipments_id_fk" FOREIGN KEY ("shipment_id") REFERENCES "public"."shipments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "delivery_attempts" ADD CONSTRAINT "delivery_attempts_shipment_id_shipments_id_fk" FOREIGN KEY ("shipment_id") REFERENCES "public"."shipments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "delivery_attempts" ADD CONSTRAINT "delivery_attempts_rider_id_riders_id_fk" FOREIGN KEY ("rider_id") REFERENCES "public"."riders"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -122,6 +140,7 @@ ALTER TABLE "verification_results" ADD CONSTRAINT "verification_results_attempt_
 ALTER TABLE "verification_results" ADD CONSTRAINT "verification_results_shipment_id_shipments_id_fk" FOREIGN KEY ("shipment_id") REFERENCES "public"."shipments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "audit_seq_idx" ON "audit_events" USING btree ("seq");--> statement-breakpoint
 CREATE INDEX "audit_shipment_idx" ON "audit_events" USING btree ("shipment_id");--> statement-breakpoint
+CREATE INDEX "calls_shipment_idx" ON "call_logs" USING btree ("shipment_id");--> statement-breakpoint
 CREATE INDEX "comm_shipment_idx" ON "communication_logs" USING btree ("shipment_id");--> statement-breakpoint
 CREATE INDEX "attempts_shipment_idx" ON "delivery_attempts" USING btree ("shipment_id");--> statement-breakpoint
 CREATE INDEX "attempts_rider_idx" ON "delivery_attempts" USING btree ("rider_id");--> statement-breakpoint
