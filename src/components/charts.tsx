@@ -23,9 +23,9 @@ export function RiskDonut({ data }: { data: { name: "GREEN" | "AMBER" | "RED"; v
   );
 }
 
-export function ActivityChart({ data }: { data: { day: string; GREEN: number; AMBER: number; RED: number }[] }) {
+export function ActivityChart({ data, fill = false }: { data: { day: string; GREEN: number; AMBER: number; RED: number }[]; fill?: boolean }) {
   return (
-    <div className="h-64">
+    <div className={fill ? "absolute inset-x-5 bottom-5 top-0" : "h-64"}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ left: -20, right: 8, top: 8 }}>
           <CartesianGrid vertical={false} stroke="#eef2f7" />
@@ -42,9 +42,9 @@ export function ActivityChart({ data }: { data: { day: string; GREEN: number; AM
   );
 }
 
-export function RiderChart({ data }: { data: { rider: string; GREEN: number; AMBER: number; RED: number }[] }) {
+export function RiderChart({ data, fill = false }: { data: { rider: string; GREEN: number; AMBER: number; RED: number }[]; fill?: boolean }) {
   return (
-    <div className="h-64">
+    <div className={fill ? "absolute inset-x-5 bottom-5 top-0" : "h-64"}>
       <ResponsiveContainer>
         <BarChart data={data} layout="vertical" margin={{ left: 10, right: 12 }}>
           <CartesianGrid horizontal={false} stroke="#eef2f7" />
@@ -60,9 +60,9 @@ export function RiderChart({ data }: { data: { rider: string; GREEN: number; AMB
   );
 }
 
-export function ScoreBars({ data }: { data: { name: string; score: number }[] }) {
+export function ScoreBars({ data, fill = false }: { data: { name: string; score: number }[]; fill?: boolean }) {
   return (
-    <div className="h-64">
+    <div className={fill ? "absolute inset-x-5 bottom-5 top-0" : "h-64"}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ left: -20, right: 8, top: 8 }}>
           <CartesianGrid vertical={false} stroke="#eef2f7" />

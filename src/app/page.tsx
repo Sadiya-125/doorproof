@@ -61,7 +61,7 @@ export default async function Overview() {
           </CardContent></Card>
         ))}
       </div>
-      <Card><CardHeader><CardTitle>Network map</CardTitle><CardDescription>Hubs (navy) and where each status was captured, coloured by decision. Rider locations are simulated. Click a dot to open the shipment.</CardDescription></CardHeader>
+      <Card><CardHeader><CardTitle>Network map</CardTitle><CardDescription>Hubs (navy) and where each status was captured, coloured by decision. Seeded rider locations are simulated. Click a dot to open the shipment.</CardDescription></CardHeader>
         <CardContent><NetworkMap hubs={hubs} attempts={mapAttempts} /></CardContent></Card>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card><CardHeader><CardTitle>Decision mix</CardTitle><CardDescription>Decisions on all delivery attempts</CardDescription></CardHeader>
@@ -71,12 +71,12 @@ export default async function Overview() {
               <span>GREEN {by("GREEN")}</span><span>AMBER {by("AMBER")}</span><span>RED {by("RED")}</span>
             </div>
           </CardContent></Card>
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Statuses checked per day</CardTitle><CardDescription>Verification decisions per day, last 7 days (IST)</CardDescription></CardHeader>
-          <CardContent><ActivityChart data={days} /></CardContent></Card>
+        <Card className="flex flex-col lg:col-span-2"><CardHeader><CardTitle>Statuses checked per day</CardTitle><CardDescription>Verification decisions per day, last 7 days (IST)</CardDescription></CardHeader>
+          <CardContent className="relative min-h-64 flex-1"><ActivityChart fill data={days} /></CardContent></Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Rider performance</CardTitle><CardDescription>Verification outcomes by rider</CardDescription></CardHeader>
-          <CardContent><RiderChart data={riderStats} /></CardContent></Card>
+        <Card className="flex flex-col lg:col-span-2"><CardHeader><CardTitle>Rider performance</CardTitle><CardDescription>Verification outcomes by rider</CardDescription></CardHeader>
+          <CardContent className="relative min-h-64 flex-1"><RiderChart fill data={riderStats} /></CardContent></Card>
         <Card><CardHeader><CardTitle>Latest held statuses</CardTitle><CardDescription>Most recent RED decisions</CardDescription></CardHeader>
           <CardContent className="space-y-2">
             {alerts.length === 0 ? <p className="text-sm text-slate-500">No statuses held yet.</p> : alerts.map((a) => {
