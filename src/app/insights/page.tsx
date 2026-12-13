@@ -29,7 +29,7 @@ export default async function Insights() {
         <CardContent>
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Score</th><th className="px-3 py-2.5">Failed attempts</th><th className="px-3 py-2.5">Route deviation</th><th className="px-3 py-2.5">Undelivered, no call</th><th className="px-3 py-2.5">Timing</th><th className="px-3 py-2.5">Bursts</th><th className="px-3 py-2.5">Disputes</th></tr></thead>
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Score</th><th className="px-3 py-2.5">Failed attempts</th><th className="px-3 py-2.5">Route deviation</th><th className="px-3 py-2.5">Undelivered, no contact</th><th className="px-3 py-2.5">Timing</th><th className="px-3 py-2.5">Bursts</th><th className="px-3 py-2.5">Disputes</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {risks.map((r) => (
                   <tr key={r.id}>

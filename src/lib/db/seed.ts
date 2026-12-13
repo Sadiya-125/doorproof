@@ -3,7 +3,7 @@ import type { DB } from "./index";
 import { customers, riders, shipments, users } from "./schema";
 import { offsetM } from "../geo";
 import { submitAttempt, actOnInvestigation, recordCustomerResponse } from "../services";
-import { placeMaskedCall } from "../calls";
+import { sendDoorstepPing } from "../calls";
 import { eq } from "drizzle-orm";
 import { withSeededIds } from "../ids";
 import { createHash } from "node:crypto";
@@ -112,7 +112,7 @@ async function seedData(db: DB) {
     const undelivered = p.kind === "undel-ok" || p.kind === "undel-fake";
     if (p.kind === "undel-ok") {
       otp = null;
-      await placeMaskedCall(db, { shipmentId: s.id, actor: `seed:${s.riderId}`, simulatedOutcome: "no_answer", at: new Date(at.getTime() - 4 * 60000) });
+      await sendDoorstepPing(db, { shipmentId: s.id, actor: `seed:${s.riderId}`, historical: true, at: new Date(at.getTime() - 4 * 60000) });
     }
     if (p.kind === "undel-fake") { otp = null; photo = null; loc = offsetM(c.lat, c.lng, 2600 + r() * 1500); }
     const res = await submitAttempt(db, {

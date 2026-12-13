@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { customers, shipments, verificationResults } from "@/lib/db/schema";
 import { recordCustomerResponse } from "@/lib/services";
+import { openDoorstepPing, recordDoorstepReply } from "@/lib/calls";
 import { testRecipient, twiml, validTwilioSignature, xmlEscape } from "@/lib/twilio";
 
 const YES = /^(y|yes|haan|ha|ok|received|1)\b/i;
@@ -28,6 +29,14 @@ export async function POST(req: Request) {
     .innerJoin(customers, eq(customers.id, shipments.customerId))
     .where(byPhone ? and(eq(verificationResults.customerConfirmation, "PENDING"), byPhone) : eq(verificationResults.customerConfirmation, "PENDING"))
     .orderBy(desc(verificationResults.createdAt)).limit(1);
+
+  // A reply to a doorstep message ("your rider is at your door") means the customer is reachable.
+  const ping = await openDoorstepPing(db, byPhone ? from : undefined);
+  const pendingAt = pending ? (await db.select({ at: verificationResults.createdAt }).from(verificationResults).where(eq(verificationResults.id, pending.id)))[0]?.at : null;
+  if (ping && (!pendingAt || new Date(ping.createdAt) > new Date(pendingAt))) {
+    await recordDoorstepReply(db, ping.id, `customer:whatsapp:${from.slice(0, 4)}****${from.slice(-2)}`);
+    return twiml(`<Message>${xmlEscape(`Blue Dart: Thank you. Your delivery partner is at your door with shipment ${ping.awb} and will wait for you.`)}</Message>`);
+  }
 
   if (!pending) return twiml(`<Message>Blue Dart: There is no delivery waiting for your confirmation right now.</Message>`);
   const response = YES.test(text) ? "CONFIRMED" : NO.test(text) ? "DENIED" : null;

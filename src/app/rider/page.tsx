@@ -2,7 +2,6 @@ import { loadCore } from "@/lib/data";
 import { getSession } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
 import { RiderSimulator, type SimShipment } from "@/components/rider-simulator";
-import { voiceMode } from "@/lib/calls";
 export const dynamic = "force-dynamic";
 
 export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
@@ -18,7 +17,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   return (
     <div className="dp-rise">
       <PageHeader title="Rider App" subtitle="What the rider sees at the door. One tap to mark Delivered or Undelivered; DoorProof checks it before the tracking status changes. Rider location on this screen is simulated." />
-      <RiderSimulator key={initial ?? "default"} shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} voiceLive={voiceMode === "live"} />
+      <RiderSimulator key={initial ?? "default"} shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} />
     </div>
   );
 }

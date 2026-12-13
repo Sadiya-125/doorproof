@@ -1,7 +1,6 @@
 import { getSession, clerkEnabled } from "@/lib/auth";
 import { dbMode } from "@/lib/db";
 import { twilioMode } from "@/lib/comm";
-import { voiceMode } from "@/lib/calls";
 import { Nav } from "./nav";
 import { ShieldCheck } from "lucide-react";
 import { getDb } from "@/lib/db";
@@ -40,7 +39,6 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-3 space-y-0.5 text-[11px] text-blue-300">
             <div>Rider location: device GPS or test position</div>
             {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : <div>WhatsApp: Twilio live</div>}
-            {voiceMode === "simulated" ? <div>Masked calls: simulated</div> : null}
             {dbMode === "embedded" ? <div>Storage: in-memory</div> : null}
           </div>
         </div>

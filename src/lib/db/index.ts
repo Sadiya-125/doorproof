@@ -8,7 +8,7 @@ export type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const dbMode: "neon" | "embedded" = process.env.DATABASE_URL ? "neon" : "embedded";
 
-const SEED_VERSION = "2026-12-13.2";
+const SEED_VERSION = "2026-12-13.3";
 const TRUNCATE_ALL = `TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders, users RESTART IDENTITY CASCADE`;
 
 const g = globalThis as unknown as { __doorproofDb?: Promise<DB> };

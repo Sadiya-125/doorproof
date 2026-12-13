@@ -24,7 +24,7 @@ export function riderRisk(d: Core): RiderRisk[] {
     const factors: Factor[] = [
       { label: "Repeated failed or unverified attempts", points: Math.min(25, nonGreen * 5), max: 25, detail: `${nonGreen} of ${atts.length} attempts were not GREEN` },
       { label: "Route deviation at submission", points: Math.round(25 * share), max: 25, detail: `${deviated} submissions more than 500 m from the address (${Math.round(share * 100)}%)` },
-      { label: "Undelivered without a call", points: Math.min(15, undelNoCall * 8), max: 15, detail: `${undelNoCall} of ${undel.length} Undelivered statuses had no masked call` },
+      { label: "Undelivered without contact", points: Math.min(15, undelNoCall * 8), max: 15, detail: `${undelNoCall} of ${undel.length} Undelivered statuses had no doorstep WhatsApp` },
       { label: "Suspicious delivery timing", points: Math.min(15, late * 5), max: 15, detail: `${late} submissions between 22:00 and 06:00 IST` },
       { label: "Unusual submission bursts", points: Math.min(10, bursts * 5), max: 10, detail: `${bursts} statuses submitted under 2 minutes apart` },
       { label: "Customer dispute exposure", points: Math.min(10, disputes * 2), max: 10, detail: `${disputes} historical disputes across customers served` },
