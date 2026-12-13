@@ -10,6 +10,8 @@ import Link from "next/link";
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await getSession();
+  // Signed out with Clerk on: only the sign-in screen renders, without the app chrome or data.
+  if (clerkEnabled && !session) return <main className="grid min-h-screen place-items-center bg-gradient-to-br from-blue-900 to-blue-700 p-6">{children}</main>;
   const db = await getDb();
   const [[{ inv }], [{ ver }]] = await Promise.all([
     db.select({ inv: count() }).from(investigations).where(inArray(investigations.status, ["OPEN", "REVERIFY_REQUESTED"])),
