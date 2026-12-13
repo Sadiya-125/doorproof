@@ -6,6 +6,7 @@ import { submitAttempt, actOnInvestigation, recordCustomerResponse } from "../se
 import { placeMaskedCall } from "../calls";
 import { eq } from "drizzle-orm";
 import { withSeededIds } from "../ids";
+import { createHash } from "node:crypto";
 import { verificationResults } from "./schema";
 
 export const HUBS = [
@@ -27,7 +28,6 @@ const LAST = ["Sharma", "Iyer", "Menon", "Kulkarni", "Gupta", "Nair", "Desai", "
 const STREETS = ["MG Road", "Link Road", "Station Road", "Park Street", "Lake View Lane", "Temple Road", "Sector 4 Main Road", "Ring Road"];
 const ITEMS = ["Smartphone", "Laptop", "Documents (legal)", "Medicines", "Headphones", "Camera lens", "Gold-plated jewellery", "Tablet", "Smartwatch", "Books", "Apparel", "Passport courier"];
 
-const SEED_PHOTO = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e2e8f0"/><text x="160" y="95" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#475569">SAMPLE DELIVERY PHOTO</text><text x="160" y="120" font-family="sans-serif" font-size="12" text-anchor="middle" fill="#64748b">placeholder evidence</text></svg>');
 
 export async function seed(db: DB) {
   await withSeededIds(() => seedData(db));
@@ -119,7 +119,8 @@ async function seedData(db: DB) {
       claimType: undelivered ? "UNDELIVERED" : "DELIVERED", undeliveredReason: undelivered ? "Customer not available" : null,
       proofType: photo ? "photo" : null,
       shipmentId: s.id, lat: loc.lat, lng: loc.lng, otp,
-      photoData: photo ? SEED_PHOTO : null, photoHash: photo ? "synthetic-placeholder" : null, actor: `seed:${s.riderId}`, at, forceSimulatedComms: true,
+      // Historical records keep only the SHA-256 fingerprint of the proof image, not the image itself.
+      photoData: null, photoHash: photo ? createHash("sha256").update(`${s.id}|${at.toISOString()}|${s.riderId}`).digest("hex") : null, actor: `seed:${s.riderId}`, at, forceSimulatedComms: true,
     }).catch(() => null);
     if (res) created.push({ kind: p.kind, shipmentId: s.id, investigationId: res.investigationId, verificationId: res.verificationId });
   }
@@ -127,8 +128,8 @@ async function seedData(db: DB) {
   // Resolve some history so the investigation centre shows a realistic mix.
   const reds = created.filter((c) => c.investigationId && c.kind !== "undel-fake");
   for (const [i, c] of reds.entries()) {
-    if (i % 3 === 0) await actOnInvestigation(db, c.investigationId!, "reject", "Rider GPS trail inconsistent with address (synthetic case).", "seed:supervisor");
-    else if (i % 3 === 1 && i < reds.length - 2) await actOnInvestigation(db, c.investigationId!, "reverify", "Asked rider to return with OTP (synthetic case).", "seed:supervisor");
+    if (i % 3 === 0) await actOnInvestigation(db, c.investigationId!, "reject", "Rider GPS trail inconsistent with address.", "seed:supervisor");
+    else if (i % 3 === 1 && i < reds.length - 2) await actOnInvestigation(db, c.investigationId!, "reverify", "Asked rider to return with OTP.", "seed:supervisor");
   }
   const ambers = created.filter((c) => c.kind === "amber");
   for (const [i, a] of ambers.entries()) {

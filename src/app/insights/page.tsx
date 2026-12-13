@@ -16,8 +16,8 @@ export default async function Insights() {
     <div className="dp-rise space-y-4">
       <PageHeader title="Insights" subtitle="Which riders and rider-customer pairs to watch, from stored delivery history. Every point traces to a named factor. This is a transparent weighted rule model, not a trained ML model." />
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Rider risk indicator</CardTitle><CardDescription>Score 0 to 100 · LOW below 25 · ELEVATED 25 to 49 · HIGH 50 and above</CardDescription></CardHeader>
-          <CardContent><ScoreBars data={risks.map((r) => ({ name: r.name.split(" ")[0], score: r.score }))} /></CardContent></Card>
+        <Card className="flex flex-col lg:col-span-2"><CardHeader><CardTitle>Rider risk indicator</CardTitle><CardDescription>Score 0 to 100 · LOW below 25 · ELEVATED 25 to 49 · HIGH 50 and above</CardDescription></CardHeader>
+          <CardContent className="relative min-h-64 flex-1"><ScoreBars fill data={risks.map((r) => ({ name: r.name.split(" ")[0], score: r.score }))} /></CardContent></Card>
         {top ? <Card><CardHeader><CardTitle>Highest predicted risk</CardTitle><CardDescription>{top.name} · {top.hub}</CardDescription></CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-baseline gap-2"><span className="font-display text-4xl font-semibold tabular-nums">{top.score}</span><Badge tone={top.band === "HIGH" ? "red" : top.band === "ELEVATED" ? "amber" : "green"}>{top.band}</Badge></div>
