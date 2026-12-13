@@ -79,31 +79,51 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
 
         <Card className="order-1 lg:order-2 lg:col-span-2"><CardHeader><CardTitle>Evidence under review</CardTitle><CardDescription>{focusAttempt ? `Attempt ${focusAttempt.id} · ${fmtTime(focusAttempt.createdAt)}` : "No delivery attempts yet"}</CardDescription></CardHeader>
           <CardContent>
-            {focusAttempt && focusVer ? (
-              <div className="grid gap-4 md:grid-cols-[auto_1fr]">
-                <div className="flex flex-col items-center gap-3">
-                  <ScoreGauge score={focusVer.riskScore} decision={focusVer.decision} />
-                  <DecisionBadge d={focusVer.decision} />
-                  <ProofTile label="Photo" data={focusAttempt.photoData} fingerprint={focusAttempt.photoRef} />
-                  {focusAttempt.claimedStatus === "DELIVERED" ? <ProofTile label="Customer signature" data={focusAttempt.signatureData} fingerprint={focusAttempt.signatureRef} contain /> : null}
-                </div>
-                <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-2 text-sm">
-                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance ({focusAttempt.locationSource === "device" ? `device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""}` : "simulated location"})</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
-                    {focusAttempt.claimedStatus === "UNDELIVERED"
-                      ? <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Doorstep WhatsApp</div><div className="font-semibold">{(() => { const c = d.calls.find((x) => x.id === focusAttempt.callId); return !c ? "Never sent" : c.outcome === "replied" ? `Customer replied in ${c.talkSeconds}s` : c.outcome === "failed" ? "Not delivered" : "Sent, no reply"; })()}</div></div>
-                      : <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>}
-                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Customer confirmation</div><div className="font-semibold">{focusVer.customerConfirmation.replaceAll("_", " ")}</div></div>
+            {focusAttempt && focusVer ? (() => {
+              const undelivered = focusAttempt.claimedStatus === "UNDELIVERED";
+              const call = d.calls.find((x) => x.id === focusAttempt.callId);
+              const tone = focusVer.decision === "GREEN" ? "bg-emerald-50" : focusVer.decision === "AMBER" ? "bg-amber-50" : "bg-red-50";
+              const facts: [string, string][] = [
+                [focusAttempt.locationSource === "device" ? `Distance (device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""})` : "Distance (simulated)", fmtDist(focusAttempt.distanceM)],
+                undelivered
+                  ? ["Doorstep WhatsApp", !call ? "Never sent" : call.outcome === "replied" ? `Replied in ${call.talkSeconds}s` : call.outcome === "failed" ? "Not delivered" : "Sent, no reply"]
+                  : ["OTP", focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"],
+                ["Customer confirmation", focusVer.customerConfirmation === "NOT_REQUIRED" ? "Not needed" : focusVer.customerConfirmation.charAt(0) + focusVer.customerConfirmation.slice(1).toLowerCase()],
+                undelivered ? ["Reason", focusAttempt.undeliveredReason ?? "None given"] : ["Proof", focusAttempt.proofType ? focusAttempt.proofType.replace("+", " and ") : "None"],
+              ];
+              const images = [
+                focusAttempt.photoData ? { src: focusAttempt.photoData, label: undelivered ? "Doorstep photo" : "Handover photo", contain: false } : null,
+                focusAttempt.signatureData ? { src: focusAttempt.signatureData, label: "Customer signature", contain: true } : null,
+              ].filter((x): x is { src: string; label: string; contain: boolean } => !!x);
+              return (
+                <div className="space-y-4">
+                  <div className={`flex flex-wrap items-center gap-4 rounded-xl p-4 ${tone}`}>
+                    <ScoreGauge score={focusVer.riskScore} decision={focusVer.decision} />
+                    <div className="min-w-56 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2"><DecisionBadge d={focusVer.decision} /><span className="text-sm text-slate-600">{undelivered ? "Undelivered" : "Delivered"} claim by {actorName(focusAttempt.submittedBy, d.names)}</span></div>
+                      <p className="text-sm text-slate-800">{focusVer.nextAction}</p>
+                    </div>
                   </div>
-                  {focusAttempt.undeliveredReason ? <p className="text-sm text-slate-600">Rider&apos;s reason: <strong>{focusAttempt.undeliveredReason}</strong></p> : null}
-                  <p className="text-xs text-slate-500">Submitted by {actorName(focusAttempt.submittedBy, d.names)}</p>
                   <GatewayPillars checks={focusVer.checks as Check[]} />
-                  <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} />
+                  <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                    {facts.map(([k, v]) => <div key={k} className="rounded-lg border border-slate-100 p-2.5"><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 font-semibold text-slate-900">{v}</dd></div>)}
+                  </dl>
+                  <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} simulated={focusAttempt.locationSource !== "device"} />
+                  {images.length ? (
+                    <div className={`grid gap-3 ${images.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                      {images.map((im) => (
+                        <figure key={im.label} className="overflow-hidden rounded-lg border border-slate-200">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={im.src} alt={`${im.label} captured at the door`} className={`h-56 w-full bg-slate-50 ${im.contain ? "object-contain p-3" : "object-cover"}`} />
+                          <figcaption className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-500">{im.label}</figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  ) : null}
                   <ChecksList checks={focusVer.checks as Check[]} />
-                  <p className="rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700"><strong>Next action: </strong>{focusVer.nextAction}</p>
                 </div>
-              </div>
-            ) : <p className="text-sm text-slate-500">Nothing to review.</p>}
+              );
+            })() : <p className="text-sm text-slate-500">Nothing to review.</p>}
           </CardContent></Card>
       </div>
 
@@ -140,15 +160,3 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
   );
 }
 
-function ProofTile({ label, data, fingerprint, contain }: { label: string; data: string | null; fingerprint: string | null; contain?: boolean }) {
-  return (
-    <figure className="w-40 space-y-1">
-      {data ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={data} alt={`${label} captured at the door`} className={`h-24 w-40 rounded-md border bg-white ${contain ? "object-contain" : "object-cover"}`} />
-      ) : fingerprint ? <div className="grid h-24 w-40 place-items-center rounded-md border bg-slate-50 px-2 text-center text-xs text-slate-500">{label} on file<br />(fingerprint only)</div>
-      : <div className="grid h-24 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No {label.toLowerCase()}</div>}
-      <figcaption className="text-[10px] text-slate-500">{label}{fingerprint ? <span className="block break-all text-slate-400">{fingerprint}</span> : null}</figcaption>
-    </figure>
-  );
-}
