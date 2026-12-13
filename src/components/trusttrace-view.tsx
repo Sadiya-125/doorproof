@@ -2,7 +2,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ShieldCheck, ShieldX, Loader2, Search, FlaskConical, Undo2, Link2 } from "lucide-react";
+import { ShieldCheck, ShieldX, Loader2, Search, Link2 } from "lucide-react";
+import { TamperTest } from "@/components/tamper-test";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,12 +30,9 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
     const r = await fetch("/api/trusttrace/verify"); const j = await r.json();
     if (!r.ok) { setErr(j.error); return; } setV(j);
   });
-  const tamper = (seq: number, restore: boolean) => start(async () => {
-    setErr(null);
-    const r = await fetch("/api/trusttrace/tamper", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seq, restore }) });
-    const j = await r.json(); if (!r.ok) { setErr(j.error); return; }
+  const refreshAfterEdit = async () => {
     const vr = await fetch("/api/trusttrace/verify"); setV(await vr.json()); router.refresh();
-  });
+  };
 
   return (
     <div className="space-y-4">
@@ -82,17 +80,7 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
               </dl>
               <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-slate-200">{JSON.stringify(selected.payload, null, 2)}</pre>
               <div className="space-y-1 font-mono text-[11px]"><div className="break-all text-slate-500">prev_hash {selected.prevHash}</div><div className={`break-all ${broken.has(selected.seq) ? "text-red-600" : "text-emerald-700"}`}>hash {selected.hash}</div></div>
-              {isAdmin ? (
-                <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-3">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-medium text-amber-900"><FlaskConical className="size-4" />Integrity test: simulate an unauthorized edit</div>
-                  <p className="mb-2 text-xs text-amber-900/80">Edits this stored record directly in the database, bypassing DoorProof, and rewrites it as a GREEN delivery. Run the integrity check to see the break, then restore it. Administrators only.</p>
-                  <div className="flex gap-2">
-                    {"__original" in selected.payload
-                      ? <Button size="sm" variant="outline" disabled={pending} onClick={() => tamper(selected.seq, true)}><Undo2 />Restore original</Button>
-                      : <Button size="sm" variant="red" disabled={pending} onClick={() => tamper(selected.seq, false)}><FlaskConical />Tamper with this record</Button>}
-                  </div>
-                </div>
-              ) : null}
+              {isAdmin ? <TamperTest key={selected.seq} ev={selected} onChanged={refreshAfterEdit} /> : null}
             </> : <p className="text-sm text-slate-500">No events yet.</p>}
           </CardContent></Card>
       </div>
