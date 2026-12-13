@@ -34,7 +34,7 @@ export function ShipmentTable({ rows, limit }: { rows: Row[]; limit?: number }) 
         </select>
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr><th className="px-3 py-2.5">Shipment</th><th className="px-3 py-2.5">Customer</th><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Official status</th><th className="px-3 py-2.5">DoorProof</th><th className="px-3 py-2.5">Last decision</th><th className="px-3 py-2.5"></th></tr>
           </thead>

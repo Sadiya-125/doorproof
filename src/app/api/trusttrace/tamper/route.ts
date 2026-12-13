@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import { auditEvents } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth";
 import { handleError } from "@/lib/api";
+import { computeHash } from "@/lib/chain";
 
 const Body = z.object({ seq: z.number().int().positive(), restore: z.boolean().default(false) });
 
@@ -32,6 +33,7 @@ export async function POST(req: Request) {
       p.decision = "GREEN"; p.riskScore = 4; p.statusAfter = "DELIVERED";
     }
     await db.update(auditEvents).set({ payload: p }).where(eq(auditEvents.seq, seq));
-    return NextResponse.json({ ok: true, tampered: !restore });
+    // What the integrity check will see: the hash stored when the record was written, against a fresh hash of what is there now.
+    return NextResponse.json({ ok: true, tampered: !restore, storedHash: row.hash, recomputedHash: computeHash(row.prevHash, p) });
   } catch (e) { return handleError(e); }
 }
