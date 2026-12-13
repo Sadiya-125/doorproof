@@ -1,10 +1,11 @@
-// SYNTHETIC DEMO DATA. All people, phones, addresses and shipments are fictional.
+// SYNTHETIC REFERENCE DATASET. All people, phones, addresses and shipments are fictional.
 import type { DB } from "./index";
 import { customers, riders, shipments, users } from "./schema";
 import { offsetM } from "../geo";
 import { submitAttempt, actOnInvestigation, recordCustomerResponse } from "../services";
 import { eq } from "drizzle-orm";
-import { investigations, verificationResults } from "./schema";
+import { withSeededIds } from "../ids";
+import { verificationResults } from "./schema";
 
 export const HUBS = [
   { name: "Mumbai Andheri Hub", lat: 19.1136, lng: 72.8697, city: "Andheri East, Mumbai" },
@@ -25,16 +26,20 @@ const LAST = ["Sharma", "Iyer", "Menon", "Kulkarni", "Gupta", "Nair", "Desai", "
 const STREETS = ["MG Road", "Link Road", "Station Road", "Park Street", "Lake View Lane", "Temple Road", "Sector 4 Main Road", "Ring Road"];
 const ITEMS = ["Smartphone", "Laptop", "Documents (legal)", "Medicines", "Headphones", "Camera lens", "Gold-plated jewellery", "Tablet", "Smartwatch", "Books", "Apparel", "Passport courier"];
 
-const SEED_PHOTO = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e2e8f0"/><text x="160" y="95" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#475569">SYNTHETIC DEMO PHOTO</text><text x="160" y="120" font-family="sans-serif" font-size="12" text-anchor="middle" fill="#64748b">placeholder evidence</text></svg>');
+const SEED_PHOTO = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e2e8f0"/><text x="160" y="95" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#475569">SAMPLE DELIVERY PHOTO</text><text x="160" y="120" font-family="sans-serif" font-size="12" text-anchor="middle" fill="#64748b">placeholder evidence</text></svg>');
 
 export async function seed(db: DB) {
+  await withSeededIds(() => seedData(db));
+}
+
+async function seedData(db: DB) {
   const r = rng(42);
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
 
   await db.insert(users).values([
-    { id: "usr_admin", name: "Demo Administrator", email: "admin@doorproof.demo", role: "admin" },
-    { id: "usr_supervisor", name: "Demo Supervisor", email: "supervisor@doorproof.demo", role: "supervisor" },
-    { id: "usr_rider", name: "Demo Rider", email: "rider@doorproof.demo", role: "rider" },
+    { id: "usr_admin", name: "Operations Administrator", email: "admin@doorproof.local", role: "admin" },
+    { id: "usr_supervisor", name: "Hub Supervisor", email: "supervisor@doorproof.local", role: "supervisor" },
+    { id: "usr_rider", name: "Field Rider", email: "rider@doorproof.local", role: "rider" },
   ]);
 
   const riderRows = RIDERS.map((name, i) => ({
@@ -121,5 +126,4 @@ export async function seed(db: DB) {
     const [v] = await db.select().from(verificationResults).where(eq(verificationResults.id, a.verificationId));
     if (v?.customerConfirmation === "PENDING" && i % 2 === 0) await recordCustomerResponse(db, a.verificationId, "CONFIRMED", "seed:customer");
   }
-  void investigations;
 }

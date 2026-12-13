@@ -84,8 +84,8 @@ export function TrustTraceView({ events, initial, filter, isAdmin }: { events: E
               <div className="space-y-1 font-mono text-[11px]"><div className="break-all text-slate-500">prev_hash {selected.prevHash}</div><div className={`break-all ${broken.has(selected.seq) ? "text-red-600" : "text-emerald-700"}`}>hash {selected.hash}</div></div>
               {isAdmin ? (
                 <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-3">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-medium text-amber-900"><FlaskConical className="size-4" />Tamper demonstration (admin, demo only)</div>
-                  <p className="mb-2 text-xs text-amber-900/80">Simulates an insider editing this record directly in the database, rewriting it as a GREEN delivery. Then run the integrity check.</p>
+                  <div className="mb-2 flex items-center gap-2 text-sm font-medium text-amber-900"><FlaskConical className="size-4" />Integrity test: simulate an unauthorized edit</div>
+                  <p className="mb-2 text-xs text-amber-900/80">Edits this stored record directly in the database, bypassing DoorProof, and rewrites it as a GREEN delivery. Run the integrity check to see the break, then restore it. Administrators only.</p>
                   <div className="flex gap-2">
                     {"__original" in selected.payload
                       ? <Button size="sm" variant="outline" disabled={pending} onClick={() => tamper(selected.seq, true)}><Undo2 />Restore original</Button>

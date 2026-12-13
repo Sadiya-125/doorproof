@@ -9,7 +9,7 @@ import { handleError } from "@/lib/api";
 const Body = z.object({ seq: z.number().int().positive(), restore: z.boolean().default(false) });
 
 /**
- * DEMO ONLY (admin): simulates an insider editing a stored record directly in the database,
+ * Integrity test (admin only): simulates an insider editing a stored record directly in the database,
  * bypassing the ledger, so the integrity check can be shown detecting it.
  */
 export async function POST(req: Request) {

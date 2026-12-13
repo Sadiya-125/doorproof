@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { Package, ShieldCheck, ShieldAlert, Siren, Gauge, ArrowRight } from "lucide-react";
-import { loadCore, tableRows, activityByDay } from "@/lib/data";
+import { loadCore, activityByDay } from "@/lib/data";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { RiskDonut, ActivityChart, RiderChart } from "@/components/charts";
 import { DecisionBadge } from "@/components/status";
-import { ShipmentTable } from "@/components/shipment-table";
 import { buttonVariants } from "@/components/ui/button";
 import { fmtDist, fmtTime } from "@/lib/utils";
 
@@ -41,7 +40,7 @@ export default async function Overview() {
   return (
     <div className="dp-rise space-y-6">
       <PageHeader title="Operations Control Tower" subtitle="Every delivery status gets checked at the door, before it's saved. Live figures from the DoorProof database."
-        actions={<Link href="/rider" className={buttonVariants()}>Simulate a delivery <ArrowRight /></Link>} />
+        actions={<div className="flex gap-2"><Link href="/shipments" className={buttonVariants({ variant: "outline" })}>All shipments</Link><Link href="/rider" className={buttonVariants()}>Simulate a delivery <ArrowRight /></Link></div>} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {kpis.map((k) => (
           <Card key={k.label}><CardContent className="flex items-start justify-between p-5">
@@ -77,8 +76,6 @@ export default async function Overview() {
             })}
           </CardContent></Card>
       </div>
-      <Card><CardHeader><CardTitle>Shipments</CardTitle><CardDescription>Search by shipment, AWB, customer, rider or hub</CardDescription></CardHeader>
-        <CardContent><ShipmentTable rows={tableRows(d)} limit={10} /></CardContent></Card>
     </div>
   );
 }

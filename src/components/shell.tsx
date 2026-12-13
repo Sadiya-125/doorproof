@@ -22,21 +22,20 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
             <span className="block text-[11px] text-slate-400">Delivery trust layer</span>
           </span>
         </Link>
-        <Nav role={session?.role ?? "admin"} />
+        <Nav />
         <div className="mt-auto border-t border-white/10 p-4 text-xs">
           <div className="text-slate-400">Signed in as</div>
           <div className="mt-0.5 flex items-center justify-between gap-2 text-white">{session?.name ?? "Guest"} {userButton}</div>
           <div className="mt-1 capitalize text-slate-400">Role: {session?.role ?? "none"}</div>
+          <div className="mt-3 space-y-0.5 text-[11px] text-slate-500">
+            <div>Rider location: simulated</div>
+            {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : null}
+            {dbMode === "embedded" ? <div>Storage: in-memory</div> : null}
+          </div>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 md:px-8">
-          {session?.mode === "demo" ? <strong>Demo mode: role switching without authentication (not production auth). </strong> : null}
-          {dbMode === "embedded" ? "Database: embedded in-memory Postgres (resets on cold start). " : "Database: Neon PostgreSQL. "}
-          {twilioMode === "simulated" ? "Twilio messages are simulated. " : "Twilio live. "}
-          All people, shipments and locations are synthetic demo data. Rider locations are simulated, never real GPS.
-        </div>
-        <div className="md:hidden"><Nav role={session?.role ?? "admin"} mobile /></div>
+        <div className="md:hidden"><Nav mobile /></div>
         <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
       </div>
     </div>
