@@ -1,10 +1,10 @@
 import type { DB } from "./db";
 import { communicationLogs } from "./db/schema";
 import { newId } from "./ids";
-import { testRecipient, twilioPost } from "./twilio";
+import { e164, testRecipient, twilioPost } from "./twilio";
 
 /** WhatsApp sender. TWILIO_PHONE_NUMBER is accepted as an alias. */
-const whatsappFrom = () => process.env.TWILIO_WHATSAPP_NUMBER || process.env.TWILIO_PHONE_NUMBER;
+const whatsappFrom = () => e164(process.env.TWILIO_WHATSAPP_NUMBER || process.env.TWILIO_PHONE_NUMBER);
 export const twilioMode: "live" | "simulated" =
   process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && whatsappFrom() ? "live" : "simulated";
 
@@ -43,11 +43,11 @@ export async function sendMessage(db: DB, m: { shipmentId: string | null; channe
   if (mode === "live") {
     try {
       const from = whatsappFrom()!;
-      const to = testRecipient() ?? m.to;
+      const to = testRecipient() ?? e164(m.to)!;
       const base = await requestBase();
       const r = await twilioPost("Messages.json", {
         To: m.channel === "whatsapp" ? `whatsapp:${to}` : to,
-        From: m.channel === "whatsapp" ? (from.startsWith("whatsapp:") ? from : `whatsapp:${from}`) : from.replace(/^whatsapp:/, ""),
+        From: m.channel === "whatsapp" ? `whatsapp:${from}` : from,
         Body: m.body,
         // Twilio reports the final outcome (delivered, read, failed with an error code) to this URL.
         ...(base ? { StatusCallback: `${base}/api/twilio/message-status` } : {}),

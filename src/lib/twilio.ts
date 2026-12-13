@@ -1,13 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const twilioCreds = () => {
-  const sid = process.env.TWILIO_ACCOUNT_SID;
-  const token = process.env.TWILIO_AUTH_TOKEN;
+  const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
+  const token = process.env.TWILIO_AUTH_TOKEN?.trim();
   return sid && token ? { sid, token } : null;
 };
 
 /** Synthetic customers have fictional numbers. When set, live messages and calls go to this real number instead. */
-export const testRecipient = () => process.env.TWILIO_TEST_RECIPIENT?.trim() || null;
+/** Bare E.164 number: tolerates a stored "whatsapp:" prefix, spaces or dashes, so the prefix is never doubled. */
+export const e164 = (v: string | undefined | null) => (v ?? "").replace(/^\s*whatsapp:/i, "").replace(/[\s-]/g, "") || null;
+export const testRecipient = () => e164(process.env.TWILIO_TEST_RECIPIENT);
 
 export async function twilioPost(path: string, params: Record<string, string>) {
   const c = twilioCreds();
