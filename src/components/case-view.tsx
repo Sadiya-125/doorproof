@@ -83,34 +83,39 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
               const undelivered = focusAttempt.claimedStatus === "UNDELIVERED";
               const call = d.calls.find((x) => x.id === focusAttempt.callId);
               const tone = focusVer.decision === "GREEN" ? "bg-emerald-50" : focusVer.decision === "AMBER" ? "bg-amber-50" : "bg-red-50";
-              const facts: [string, string][] = [
-                [focusAttempt.locationSource === "device" ? `Distance (device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""})` : "Distance (simulated)", fmtDist(focusAttempt.distanceM)],
-                undelivered
-                  ? ["Doorstep WhatsApp", !call ? "Never sent" : call.outcome === "replied" ? `Replied in ${call.talkSeconds}s` : call.outcome === "failed" ? "Not delivered" : "Sent, no reply"]
-                  : ["OTP", focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"],
-                ["Customer confirmation", focusVer.customerConfirmation === "NOT_REQUIRED" ? "Not needed" : focusVer.customerConfirmation.charAt(0) + focusVer.customerConfirmation.slice(1).toLowerCase()],
-                undelivered ? ["Reason", focusAttempt.undeliveredReason ?? "None given"] : ["Proof", focusAttempt.proofType ? focusAttempt.proofType.replace("+", " and ") : "None"],
-              ];
               const images = [
                 focusAttempt.photoData ? { src: focusAttempt.photoData, label: undelivered ? "Doorstep photo" : "Handover photo", contain: false } : null,
                 focusAttempt.signatureData ? { src: focusAttempt.signatureData, label: "Customer signature", contain: true } : null,
               ].filter((x): x is { src: string; label: string; contain: boolean } => !!x);
+              const confirmation = focusVer.customerConfirmation === "PENDING" ? "Awaiting customer reply" : focusVer.customerConfirmation === "CONFIRMED" ? "Customer said YES" : focusVer.customerConfirmation === "DENIED" ? "Customer said NO" : null;
+              const details = [
+                <span key="id" className="font-normal text-slate-700">{actorName(focusAttempt.submittedBy, d.names)}</span>,
+                <span key="geo">{fmtDist(focusAttempt.distanceM)} <span className="font-normal text-slate-500">{focusAttempt.locationSource === "device" ? `device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""}` : "simulated location"}</span></span>,
+                <span key="cust">{undelivered ? (!call ? "No doorstep WhatsApp" : call.outcome === "replied" ? `Replied in ${call.talkSeconds}s` : call.outcome === "failed" ? "WhatsApp not delivered" : "WhatsApp sent, no reply") : focusAttempt.otpValid ? "OTP verified" : focusAttempt.otpProvided ? "Wrong OTP" : "No OTP"}{confirmation ? <span className="block font-normal text-slate-600">{confirmation}</span> : null}</span>,
+                images.length ? (
+                  <span key="ev" className="flex gap-2">
+                    {images.map((im) => (
+                      <a key={im.label} href="#proof-images" title={im.label} className="block overflow-hidden rounded-md border border-slate-200 bg-white">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={im.src} alt={im.label} className={`h-14 w-20 ${im.contain ? "object-contain p-1" : "object-cover"}`} />
+                      </a>
+                    ))}
+                  </span>
+                ) : <span key="ev" className="font-normal text-slate-600">{focusAttempt.photoRef || focusAttempt.signatureRef ? "No image kept, only its fingerprint" : "No photo or signature"}</span>,
+              ];
               return (
                 <div className="space-y-4">
                   <div className={`flex flex-wrap items-center gap-4 rounded-xl p-4 ${tone}`}>
                     <ScoreGauge score={focusVer.riskScore} decision={focusVer.decision} />
                     <div className="min-w-56 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2"><DecisionBadge d={focusVer.decision} /><span className="text-sm text-slate-600">{undelivered ? "Undelivered" : "Delivered"} claim by {actorName(focusAttempt.submittedBy, d.names)}</span></div>
+                      <div className="flex flex-wrap items-center gap-2"><DecisionBadge d={focusVer.decision} /><span className="text-sm text-slate-600">{undelivered ? `Undelivered claim${focusAttempt.undeliveredReason ? `: ${focusAttempt.undeliveredReason}` : ""}` : "Delivered claim"}</span></div>
                       <p className="text-sm text-slate-800">{focusVer.nextAction}</p>
                     </div>
                   </div>
-                  <GatewayPillars checks={focusVer.checks as Check[]} />
-                  <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                    {facts.map(([k, v]) => <div key={k} className="rounded-lg border border-slate-100 p-2.5"><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 font-semibold text-slate-900">{v}</dd></div>)}
-                  </dl>
+                  <GatewayPillars checks={focusVer.checks as Check[]} details={details} />
                   <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} simulated={focusAttempt.locationSource !== "device"} />
                   {images.length ? (
-                    <div className={`grid gap-3 ${images.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                    <div id="proof-images" className={`grid scroll-mt-4 gap-3 ${images.length > 1 ? "sm:grid-cols-2" : ""}`}>
                       {images.map((im) => (
                         <figure key={im.label} className="overflow-hidden rounded-lg border border-slate-200">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
