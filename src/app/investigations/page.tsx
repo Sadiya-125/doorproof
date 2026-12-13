@@ -3,6 +3,7 @@ import { MessageCircle, Siren, Archive } from "lucide-react";
 import { loadCore } from "@/lib/data";
 import { getSession } from "@/lib/auth";
 import { twilioMode } from "@/lib/comm";
+import { testRecipient } from "@/lib/twilio";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClaimBadge, DecisionBadge, InvBadge, StatusBadge } from "@/components/status";
@@ -60,8 +61,10 @@ export default async function Exceptions() {
 
       <Card id="awaiting"><CardHeader><CardTitle className="flex items-center gap-2"><MessageCircle className="size-4 text-emerald-600" />Awaiting customer reply <span className="rounded-full bg-amber-50 px-2 text-sm text-amber-800">{awaiting.length}</span></CardTitle>
         <CardDescription>{twilioMode === "live"
-          ? "The customer was asked on WhatsApp. Their YES or NO reply arrives through the Twilio webhook and this list updates by itself."
-          : "Twilio is not connected, so the WhatsApp question is simulated. Record the customer's reply with the buttons."}</CardDescription></CardHeader>
+          ? "The customer is asked on WhatsApp through Twilio. A YES or NO reply arrives through the webhook and this list updates by itself. The buttons record a reply given another way, such as by phone."
+          : "Twilio is not connected, so the WhatsApp question is simulated. Record the customer's reply with the buttons."}</CardDescription>
+        {twilioMode === "live" && !testRecipient() ? <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-800">The customers in this dataset have fictional numbers, so WhatsApp messages to them cannot be delivered. Set TWILIO_TEST_RECIPIENT to a WhatsApp number that has joined the Twilio sandbox to receive them there.</p> : null}
+        </CardHeader>
         <CardContent className="space-y-2">
           {awaiting.length === 0 ? <p className="text-sm text-slate-500">No one is waiting. Try the Unclear delivery scenario in the Rider App.</p> : awaiting.map((v) => {
             const s = ship.get(v.shipmentId); const c = cust.get(s?.customerId ?? ""); const a = att.get(v.attemptId);
