@@ -108,12 +108,27 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
   async function issueOtp() {
     if (!s) return null;
     setBusy("otp");
-    const j = await post<{ mode: string; simulatedOtp?: string }>(`/api/otp/${s.id}`);
+    const j = await post<{ mode: string; status: string; problem: string | null; simulatedOtp?: string }>(`/api/otp/${s.id}`);
     setBusy(null);
     if (!j) return null;
     setSimOtp(j.simulatedOtp ?? null);
-    setOtpMsg(j.mode === "live" ? "OTP sent to the customer on WhatsApp. Ask them for the code." : "Twilio is not connected, so the OTP message is simulated.");
-    return j.simulatedOtp ?? null;
+    if (j.mode !== "live") { setOtpMsg("Twilio is not connected, so the OTP message is simulated."); return j.simulatedOtp ?? null; }
+    if (j.problem) { setOtpMsg(`WhatsApp did not accept the OTP: ${j.problem} (${j.status})`); return null; }
+    setOtpMsg("OTP handed to WhatsApp. Waiting for delivery…");
+    void watchOtp(s.id);
+    return null;
+  }
+  // Follows Twilio's delivery report so a failed WhatsApp send is shown instead of a silent "sent".
+  async function watchOtp(shipmentId: string) {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      const res = await fetch(`/api/otp/${shipmentId}`).catch(() => null);
+      if (!res?.ok) continue;
+      const m = (await res.json()) as { status: string; problem: string | null };
+      if (m.problem) { setOtpMsg(`WhatsApp could not deliver the OTP: ${m.problem} (${m.status})`); return; }
+      if (/^(delivered|read)/.test(m.status)) { setOtpMsg(`OTP ${m.status} on the customer's WhatsApp. Ask them for the code.`); return; }
+    }
+    setOtpMsg("OTP sent to WhatsApp. No delivery report yet; if it does not arrive, message the sandbox number from the phone and send again.");
   }
   async function placeCall(outcome?: "no_answer" | "answered" | "short_ring") {
     if (!s) return;

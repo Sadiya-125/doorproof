@@ -15,10 +15,10 @@ export function ComplaintShield({ stopped, autoVerifiedPct, total }: { stopped: 
     <section aria-labelledby="shield-title" className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-800 via-blue-700 to-blue-600 p-6 text-white shadow-sm">
       <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full border-[28px] border-white/5" />
       <div className="relative grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-        <div>
+        <div className="flex flex-col">
           <h2 id="shield-title" className="flex items-center gap-2 font-display text-xl font-semibold"><ShieldCheck className="size-5 text-emerald-300" />Complaint Shield</h2>
           <p className="mt-1 max-w-lg text-sm text-blue-100">A wrong status stopped at the door is a complaint call that never happens.</p>
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <div className="mt-5 grid flex-1 grid-cols-3 gap-3">
             <Stat value={fmt(stopped)} label="wrong statuses stopped before reaching tracking" />
             <Stat value={`${autoVerifiedPct}%`} label="verified with zero extra rider or customer steps" />
             <Stat value={fmt(total)} label="statuses checked at the door" />
@@ -36,5 +36,5 @@ export function ComplaintShield({ stopped, autoVerifiedPct, total }: { stopped: 
   );
 }
 function Stat({ value, label }: { value: string; label: string }) {
-  return <div><div className="font-display text-3xl font-semibold tabular-nums">{value}</div><div className="text-[11px] leading-snug text-blue-100">{label}</div></div>;
+  return <div className="flex flex-col justify-between rounded-xl bg-white/10 p-4 ring-1 ring-white/15"><div className="font-display text-4xl font-semibold tabular-nums">{value}</div><div className="mt-2 text-xs leading-snug text-blue-100">{label}</div></div>;
 }

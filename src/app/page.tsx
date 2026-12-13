@@ -41,10 +41,10 @@ export default async function Overview() {
   const undelivered = d.attempts.filter((a) => a.claimedStatus === "UNDELIVERED").length;
 
   const kpis = [
-    { label: "Total shipments", value: d.shipments.length, icon: Package, tone: "text-slate-700 bg-slate-100" },
-    { label: "Verified Delivered", value: verifiedDelivered, icon: ShieldCheck, tone: "text-emerald-700 bg-emerald-50" },
+    { label: "Total shipments", value: d.shipments.length, icon: Package, tone: "text-slate-700 bg-slate-100", hint: `across ${HUBS.length} hubs` },
+    { label: "Verified Delivered", value: verifiedDelivered, icon: ShieldCheck, tone: "text-emerald-700 bg-emerald-50", hint: "OTP and location checked" },
     { label: "Undelivered claims checked", value: undelivered, icon: ShieldAlert, tone: "text-blue-700 bg-blue-50", hint: "masked-call validated" },
-    { label: "Open exceptions", value: pending, icon: Siren, tone: "text-amber-700 bg-amber-50" },
+    { label: "Open exceptions", value: pending, icon: Siren, tone: "text-amber-700 bg-amber-50", hint: "held for review or reply" },
     { label: "Delivered rate", value: `${rate}%`, icon: Gauge, tone: "text-emerald-700 bg-emerald-50", hint: "verified Delivered of attempted" },
   ];
 

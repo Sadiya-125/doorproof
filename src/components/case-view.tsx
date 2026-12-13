@@ -53,7 +53,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
             </CardContent></Card>
           <Card><CardHeader><CardTitle>Communication log</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span></div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
+              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span>{m.mode === "live" ? <Badge tone={/failed|undelivered/.test(m.status) ? "red" : /delivered|read/.test(m.status) ? "green" : "slate"}>{m.status}</Badge> : null}</div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
               {d.comms.length === 0 ? <p className="text-sm text-slate-500">No messages.</p> : null}
             </CardContent></Card>
         </div>
