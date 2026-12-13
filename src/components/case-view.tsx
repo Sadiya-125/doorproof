@@ -11,6 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { ClaimBadge } from "@/components/status";
 import { CaseMap } from "@/components/case-map";
 import { fmtDist, fmtInr, fmtTime } from "@/lib/utils";
+import { explainTwilioStatus } from "@/lib/comm";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof loadShipmentDetail>>>;
 
@@ -34,7 +35,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-3">
-        <div className="space-y-4">
+        <div className="order-2 space-y-4 lg:order-1">
         <Card><CardHeader><CardTitle>Shipment and parties</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="text-slate-500">{d.shipment.description} · {fmtInr(d.shipment.valueInr)}</div>
@@ -53,12 +54,28 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
             </CardContent></Card>
           <Card><CardHeader><CardTitle>Communication log</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span>{m.mode === "live" ? <Badge tone={/failed|undelivered/.test(m.status) ? "red" : /delivered|read/.test(m.status) ? "green" : "slate"}>{m.status}</Badge> : null}</div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
+              {d.comms.map((m) => {
+                const failed = /failed|undelivered/.test(m.status);
+                const tone = m.mode !== "live" ? "slate" : failed ? "red" : /delivered|read/.test(m.status) ? "green" : "blue";
+                const label = m.mode !== "live" ? "simulated" : failed ? "Not delivered" : m.status.replace(/-/g, " ");
+                const problem = m.mode === "live" ? explainTwilioStatus(m.status) : null;
+                return (
+                  <div key={m.id} className="rounded-lg border border-slate-100 p-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-600"><MessageSquare className="size-3.5 text-slate-400" />{m.channel}</span>
+                      <Badge tone={tone}>{label}</Badge>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">To {m.recipient} · {fmtTime(m.createdAt)}</div>
+                    <p className="mt-1.5 break-words text-slate-700">{m.body}</p>
+                    {problem ? <p className="mt-1.5 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{problem}</p> : null}
+                  </div>
+                );
+              })}
               {d.comms.length === 0 ? <p className="text-sm text-slate-500">No messages.</p> : null}
             </CardContent></Card>
         </div>
 
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Evidence under review</CardTitle><CardDescription>{focusAttempt ? `Attempt ${focusAttempt.id} · ${fmtTime(focusAttempt.createdAt)}` : "No delivery attempts yet"}</CardDescription></CardHeader>
+        <Card className="order-1 lg:order-2 lg:col-span-2"><CardHeader><CardTitle>Evidence under review</CardTitle><CardDescription>{focusAttempt ? `Attempt ${focusAttempt.id} · ${fmtTime(focusAttempt.createdAt)}` : "No delivery attempts yet"}</CardDescription></CardHeader>
           <CardContent>
             {focusAttempt && focusVer ? (
               <div className="grid gap-4 md:grid-cols-[auto_1fr]">

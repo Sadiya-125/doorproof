@@ -62,3 +62,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .dp-rise, .dp-sweep, .dp-ping { animation: none; }
 }
+
+/* Tamper test: the edited value is struck out, the forged one stamps in, then the verdict lands. */
+@keyframes dp-stamp { 0% { opacity: 0; transform: rotate(-12deg) scale(1.8); } 60% { opacity: 1; transform: rotate(-12deg) scale(.92); } 100% { opacity: 1; transform: rotate(-12deg) scale(1); } }
+.dp-stamp { animation: dp-stamp 420ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes dp-forge { 0% { background: #fde68a; } 100% { background: transparent; } }
+.dp-forge { animation: dp-forge 1.4s ease-out both; }
+@keyframes dp-caret { 50% { opacity: 0; } }
+.dp-caret { animation: dp-caret 1s step-end infinite; }
+@media (prefers-reduced-motion: reduce) { .dp-stamp, .dp-forge, .dp-caret { animation: none; } }

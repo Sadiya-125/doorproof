@@ -29,7 +29,7 @@ export default async function Settings() {
         </CardContent></Card>
       <Card><CardHeader><CardTitle>Access role</CardTitle><CardDescription>{s?.mode === "local" ? "Choose the role to act as. Server routes enforce it on every action." : "Managed by Clerk."}</CardDescription></CardHeader>
         <CardContent>{s?.mode === "local" ? <RoleSwitcher current={s.role} /> : <p className="text-sm">Signed in as {s?.name} ({s?.role}).</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Synthetic dataset</CardTitle><CardDescription>3 hubs, 10 riders, 30 customers, 50 shipments with normal and suspicious history. All fictional.</CardDescription></CardHeader>
+      <Card><CardHeader><CardTitle>Dataset</CardTitle><CardDescription>Reset every shipment, verification and ledger record to the starting state.</CardDescription></CardHeader>
         <CardContent>{s?.role === "admin" ? <ResetDataset /> : <p className="text-sm text-slate-500">Administrator role required to reset the dataset.</p>}</CardContent></Card>
     </div>
   );

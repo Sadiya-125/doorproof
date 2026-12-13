@@ -125,8 +125,8 @@ export async function actOnInvestigation(db: DB, id: string, action: SupervisorA
   if (action === "reverify") { vstate = "REVERIFY_REQUIRED"; invStatus = "REVERIFY_REQUESTED"; }
   await db.update(investigations).set({ status: invStatus, resolution: note || null, resolvedBy: actor, updatedAt: now }).where(eq(investigations.id, id));
   await db.update(shipments).set({ status, verificationState: vstate, updatedAt: now }).where(eq(shipments.id, s.id));
-  if (action === "reverify") await sendMessage(db, { shipmentId: s.id, channel: "sms", to: r.phone, body: `DoorProof: Re-verification required for ${s.awb}. Return to the customer address and capture fresh proof at the doorstep.` });
-  if (action === "reject") await sendMessage(db, { shipmentId: s.id, channel: "sms", to: r.phone, body: `DoorProof: Your ${claimed === "DELIVERED" ? "Delivered" : "Undelivered"} status for ${s.awb} was rejected after investigation. Shipment remains out for delivery.` });
+  if (action === "reverify") await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: r.phone, body: `Blue Dart rider notice: Re-verification required for ${s.awb}. Return to the customer address and capture fresh proof at the doorstep.` });
+  if (action === "reject") await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: r.phone, body: `Blue Dart rider notice: Your ${claimed === "DELIVERED" ? "Delivered" : "Undelivered"} status for ${s.awb} was rejected after investigation. Shipment remains out for delivery.` });
   await appendEvent(db, { eventType: `SUPERVISOR_${action.toUpperCase()}`, shipmentId: s.id, actor, at: now, data: { investigationId: id, attemptId: inv.attemptId, note: note || null, statusBefore, statusAfter: status, verificationState: vstate } });
   return { status, verificationState: vstate, investigationStatus: invStatus };
 }

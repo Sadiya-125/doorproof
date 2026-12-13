@@ -28,7 +28,7 @@ export default async function Insights() {
       <Card><CardHeader><CardTitle>Contributing factors by rider</CardTitle></CardHeader>
         <CardContent>
           <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[900px] text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Rider</th><th className="px-3 py-2.5">Score</th><th className="px-3 py-2.5">Failed attempts</th><th className="px-3 py-2.5">Route deviation</th><th className="px-3 py-2.5">Undelivered, no contact</th><th className="px-3 py-2.5">Timing</th><th className="px-3 py-2.5">Bursts</th><th className="px-3 py-2.5">Disputes</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {risks.map((r) => (
