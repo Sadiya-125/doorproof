@@ -17,7 +17,7 @@ type Att = Awaited<ReturnType<typeof loadCore>>["attempts"][number];
 function evidence(a?: Att) {
   if (!a) return "";
   const parts = [fmtDist(a.distanceM)];
-  if (a.claimedStatus === "UNDELIVERED") parts.push(a.callId ? "masked call logged" : "no call", a.undeliveredReason ?? "");
+  if (a.claimedStatus === "UNDELIVERED") parts.push(a.callId ? "doorstep WhatsApp sent" : "customer never contacted", a.undeliveredReason ?? "");
   else parts.push(`OTP ${a.otpValid ? "ok" : a.otpProvided ? "wrong" : "missing"}`, a.proofType ?? "no proof");
   return parts.filter(Boolean).join(" · ");
 }

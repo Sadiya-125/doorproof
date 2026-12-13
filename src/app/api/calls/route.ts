@@ -2,21 +2,32 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
-import { placeMaskedCall, voiceMode } from "@/lib/calls";
+import { sendDoorstepPing } from "@/lib/calls";
 import { handleError } from "@/lib/api";
-import { publicUrl } from "@/lib/twilio";
+import { callLogs } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 
-const Body = z.object({
-  shipmentId: z.string().min(1).max(40),
-  simulatedOutcome: z.enum(["no_answer", "answered", "short_ring"]).optional(),
-});
+const Body = z.object({ shipmentId: z.string().min(1).max(40) });
 
+// Sends the doorstep WhatsApp ("your delivery partner is at your door") before an Undelivered status.
 export async function POST(req: Request) {
   try {
     const s = await requireRole(["rider", "admin"]);
     const body = Body.parse(await req.json());
     const db = await getDb();
-    const callback = voiceMode === "live" ? publicUrl(req).replace(/\/api\/calls.*$/, "/api/twilio/call-status") : undefined;
-    return NextResponse.json(await placeMaskedCall(db, { ...body, actor: s.actor, statusCallbackUrl: callback }));
+    return NextResponse.json(await sendDoorstepPing(db, { shipmentId: body.shipmentId, actor: s.actor }));
+  } catch (e) { return handleError(e); }
+}
+
+// Current state of a doorstep message, so the rider app can show a customer reply as it arrives.
+export async function GET(req: Request) {
+  try {
+    await requireRole(["rider", "admin"]);
+    const id = new URL(req.url).searchParams.get("id");
+    if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+    const db = await getDb();
+    const [c] = await db.select({ outcome: callLogs.outcome, replySeconds: callLogs.talkSeconds }).from(callLogs).where(eq(callLogs.id, id));
+    if (!c) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json(c);
   } catch (e) { return handleError(e); }
 }
