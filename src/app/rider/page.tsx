@@ -17,7 +17,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   return (
     <div className="dp-rise">
       <PageHeader title="Rider Delivery Simulator" subtitle="Submit a delivery claim as a rider would. DoorProof scores it before anything reaches the official tracking status. Location here is simulated, not real GPS." />
-      <RiderSimulator shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} />
+      <RiderSimulator key={initial ?? "default"} shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} />
     </div>
   );
 }

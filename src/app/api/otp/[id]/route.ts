@@ -20,7 +20,7 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/otp/[id]">) {
     await db.update(shipments).set({ otp, updatedAt: new Date() }).where(eq(shipments.id, id));
     const sent = await sendMessage(db, { shipmentId: id, channel: "sms", to: row.c.phone, body: `Your DoorProof delivery OTP for ${row.s.awb} is ${otp}. Share it only when you receive the parcel.` });
     await appendEvent(db, { eventType: "OTP_ISSUED", shipmentId: id, actor: s.actor, data: { channel: "sms", mode: sent.mode } });
-    // The OTP is returned only in simulation mode so the demo can proceed without a phone.
-    return NextResponse.json({ mode: sent.mode, status: sent.status, demoOtp: sent.mode === "simulated" ? otp : undefined });
+    // The OTP is returned only in simulation mode so the flow can proceed without a phone.
+    return NextResponse.json({ mode: sent.mode, status: sent.status, simulatedOtp: sent.mode === "simulated" ? otp : undefined });
   } catch (e) { return handleError(e); }
 }

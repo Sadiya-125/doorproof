@@ -5,7 +5,7 @@
 - Explainable risk engine, GREEN/AMBER/RED state handling; RED never changes official status.
 - TrustTrace hash chain, integrity verification, admin tamper demo.
 - All 8 navigation pages, role enforcement on every mutating route.
-- Clerk (env-gated) and demo mode; Twilio REST (env-gated) and simulation.
+- Clerk (env-gated) with a local role switcher fallback; Twilio REST (env-gated) and simulation.
 - `npm run build` passes; smoke test and HTTP tests of the RED workflow pass.
 
 ## Next

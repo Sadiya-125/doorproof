@@ -15,7 +15,7 @@ const items = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Nav({ mobile }: { role: string; mobile?: boolean }) {
+export function Nav({ mobile }: { mobile?: boolean }) {
   const path = usePathname();
   const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
   if (mobile)

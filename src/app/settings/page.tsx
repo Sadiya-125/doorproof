@@ -4,19 +4,19 @@ import { twilioMode } from "@/lib/comm";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { RoleSwitcher, ResetDemo } from "@/components/settings-controls";
+import { RoleSwitcher, ResetDataset } from "@/components/settings-controls";
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
   const s = await getSession();
   const rows = [
-    { name: "Database", ok: dbMode === "neon", live: "Neon PostgreSQL via DATABASE_URL", sim: "Embedded in-memory Postgres (PGlite). Data resets when the server instance restarts.", env: "DATABASE_URL" },
-    { name: "Authentication", ok: clerkEnabled, live: "Clerk. Role from user publicMetadata.role (admin, supervisor, rider).", sim: "Demo mode: role switcher below, no sign-in. Not production authentication.", env: "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY" },
+    { name: "Database", ok: dbMode === "neon", live: "Neon PostgreSQL via DATABASE_URL", sim: "In-memory Postgres (PGlite) inside each server instance. Records created here can disappear on a cold start and are not shared between instances. Set DATABASE_URL for persistent storage.", env: "DATABASE_URL" },
+    { name: "Authentication", ok: clerkEnabled, live: "Clerk. Role from user publicMetadata.role (admin, supervisor, rider).", sim: "Clerk is not configured: there is no sign-in, and the role is chosen below. Not production authentication.", env: "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY" },
     { name: "Messaging", ok: twilioMode === "live", live: "Twilio WhatsApp and SMS", sim: "Simulated: messages are written to the communication log, nothing is sent.", env: "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER" },
   ];
   return (
     <div className="dp-rise space-y-4">
-      <PageHeader title="Settings" subtitle="Integration status, demo role and demo data." />
+      <PageHeader title="Settings" subtitle="Integration status, access role and dataset." />
       <Card><CardHeader><CardTitle>Integrations</CardTitle><CardDescription>Set these environment variables in Vercel to switch from simulation to live services. Secrets stay server-side.</CardDescription></CardHeader>
         <CardContent className="divide-y divide-slate-100">
           {rows.map((r) => (
@@ -26,10 +26,10 @@ export default async function Settings() {
             </div>
           ))}
         </CardContent></Card>
-      <Card><CardHeader><CardTitle>Role</CardTitle><CardDescription>{s?.mode === "demo" ? "Demo mode role switching. Server routes enforce these roles on every action." : "Managed by Clerk."}</CardDescription></CardHeader>
-        <CardContent>{s?.mode === "demo" ? <RoleSwitcher current={s.role} /> : <p className="text-sm">Signed in as {s?.name} ({s?.role}).</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Synthetic demo data</CardTitle><CardDescription>3 hubs, 10 riders, 30 customers, 50 shipments with normal and suspicious history. All fictional.</CardDescription></CardHeader>
-        <CardContent>{s?.role === "admin" ? <ResetDemo /> : <p className="text-sm text-slate-500">Administrator role required to reset data.</p>}</CardContent></Card>
+      <Card><CardHeader><CardTitle>Access role</CardTitle><CardDescription>{s?.mode === "local" ? "Choose the role to act as. Server routes enforce it on every action." : "Managed by Clerk."}</CardDescription></CardHeader>
+        <CardContent>{s?.mode === "local" ? <RoleSwitcher current={s.role} /> : <p className="text-sm">Signed in as {s?.name} ({s?.role}).</p>}</CardContent></Card>
+      <Card><CardHeader><CardTitle>Synthetic dataset</CardTitle><CardDescription>3 hubs, 10 riders, 30 customers, 50 shipments with normal and suspicious history. All fictional.</CardDescription></CardHeader>
+        <CardContent>{s?.role === "admin" ? <ResetDataset /> : <p className="text-sm text-slate-500">Administrator role required to reset the dataset.</p>}</CardContent></Card>
     </div>
   );
 }

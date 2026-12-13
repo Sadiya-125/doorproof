@@ -49,13 +49,13 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
   const s = useMemo(() => shipments.find((x) => x.id === id), [shipments, id]);
   const [lat, setLat] = useState<string>(""); const [lng, setLng] = useState<string>("");
   const [otp, setOtp] = useState(""); const [photo, setPhoto] = useState<string | null>(null);
-  const [demoOtp, setDemoOtp] = useState<string | null>(null);
+  const [simulatedOtp, setSimulatedOtp] = useState<string | null>(null);
   const [scenario, setScenario] = useState<string | null>(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [otpMsg, setOtpMsg] = useState<string | null>(null);
 
-  const reset = () => { setLat(""); setLng(""); setOtp(""); setPhoto(null); setResult(null); setErr(null); setScenario(null); setDemoOtp(null); setOtpMsg(null); };
+  const reset = () => { setLat(""); setLng(""); setOtp(""); setPhoto(null); setResult(null); setErr(null); setScenario(null); setSimulatedOtp(null); setOtpMsg(null); };
   const place = (m: number) => { if (!s) return; const p = offset(s.lat, s.lng, m); setLat(String(p.lat)); setLng(String(p.lng)); };
 
   async function issueOtp(): Promise<string | null> {
@@ -63,9 +63,9 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     const res = await fetch(`/api/otp/${s.id}`, { method: "POST" });
     const j = await res.json();
     if (!res.ok) { setErr(j.error ?? "Could not issue OTP"); return null; }
-    setDemoOtp(j.demoOtp ?? null);
-    setOtpMsg(j.mode === "live" ? "OTP sent to customer by SMS via Twilio." : "OTP SMS simulated (no Twilio credentials). Demo code shown below.");
-    return j.demoOtp ?? null;
+    setSimulatedOtp(j.simulatedOtp ?? null);
+    setOtpMsg(j.mode === "live" ? "OTP sent to customer by SMS via Twilio." : "Twilio is not configured, so the SMS was simulated. The issued code is shown below.");
+    return j.simulatedOtp ?? null;
   }
 
   async function applyScenario(kind: "GREEN" | "AMBER" | "RED") {
@@ -90,7 +90,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
-  if (shipments.length === 0) return <Card><CardContent className="p-8 text-center text-sm text-slate-500">All shipments are delivered. Reset demo data in Settings to start again.</CardContent></Card>;
+  if (shipments.length === 0) return <Card><CardContent className="p-8 text-center text-sm text-slate-500">All shipments are delivered. Reset the dataset in Settings to start again.</CardContent></Card>;
 
   const dist = s && lat && lng ? Math.round(haversine(Number(lat), Number(lng), s.lat, s.lng)) : null;
   const Icon = result?.risk.decision === "GREEN" ? ShieldCheck : result?.risk.decision === "AMBER" ? ShieldQuestion : ShieldAlert;
@@ -111,7 +111,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
             </div> : null}
           </CardContent></Card>
 
-        <Card><CardHeader><CardTitle>Demo scenarios</CardTitle><CardDescription>Prefill the evidence for each outcome, then submit.</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle>Scenarios</CardTitle><CardDescription>Prefill the evidence for each outcome, then submit.</CardDescription></CardHeader>
           <CardContent className="grid grid-cols-3 gap-2">
             <Button variant="outline" className={scenario === "GREEN" ? "ring-2 ring-emerald-500" : ""} onClick={() => applyScenario("GREEN")}><span className="size-2 rounded-full bg-emerald-500" />At door + OTP</Button>
             <Button variant="outline" className={scenario === "AMBER" ? "ring-2 ring-amber-500" : ""} onClick={() => applyScenario("AMBER")}><span className="size-2 rounded-full bg-amber-500" />Nearby, no OTP</Button>
@@ -137,7 +137,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
             <div className="flex gap-2"><Input aria-label="Customer OTP" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code from customer (leave empty if none)" />
               <Button variant="outline" onClick={issueOtp}>Send OTP</Button></div>
             {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}</p> : null}
-            {demoOtp ? <p className="text-xs"><Badge tone="amber">Demo only</Badge> Customer&apos;s code: <button className="font-mono font-semibold underline" onClick={() => setOtp(demoOtp)}>{demoOtp}</button></p> : null}
+            {simulatedOtp ? <p className="text-xs"><Badge tone="amber">Simulated SMS</Badge> Customer&apos;s code: <button className="font-mono font-semibold underline" onClick={() => setOtp(simulatedOtp)}>{simulatedOtp}</button></p> : null}
           </CardContent></Card>
 
         <Card><CardHeader><CardTitle className="flex items-center gap-2"><Camera className="size-4" />4. Delivery photograph</CardTitle></CardHeader>

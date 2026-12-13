@@ -17,7 +17,7 @@ async function create(): Promise<DB> {
     const { drizzle } = await import("drizzle-orm/neon-http");
     db = drizzle(neon(process.env.DATABASE_URL), { schema }) as unknown as DB;
   } else {
-    // Demo fallback: embedded in-memory Postgres (PGlite). Clearly labelled in the UI.
+    // Fallback: embedded in-memory Postgres (PGlite). Clearly labelled in the UI.
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
     db = drizzle(new PGlite(), { schema }) as unknown as DB;
