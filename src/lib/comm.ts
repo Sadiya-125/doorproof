@@ -36,7 +36,7 @@ export function explainTwilioStatus(status: string): string | null {
 }
 
 /** Sends via Twilio REST when credentials exist; otherwise records a clearly labelled simulated message. */
-export async function sendMessage(db: DB, m: { shipmentId: string | null; channel: "whatsapp" | "sms"; to: string; body: string; at?: Date; forceSimulated?: boolean }) {
+export async function sendMessage(db: DB, m: { shipmentId: string | null; channel: "whatsapp" | "sms"; to: string; body: string; at?: Date; forceSimulated?: boolean; /** Text stored in the log instead of body, e.g. with a secret code masked. */ logBody?: string }) {
   let status = "simulated-delivered";
   let providerId: string | null = null;
   let mode: "live" | "simulated" = m.forceSimulated ? "simulated" : twilioMode;
@@ -58,6 +58,6 @@ export async function sendMessage(db: DB, m: { shipmentId: string | null; channe
       status = `failed: ${(err as Error).message}`;
     }
   } else mode = "simulated";
-  await db.insert(communicationLogs).values({ id: newId("msg"), shipmentId: m.shipmentId, channel: m.channel, recipient: m.to, body: m.body, mode, status, providerId, createdAt: m.at ?? new Date() });
+  await db.insert(communicationLogs).values({ id: newId("msg"), shipmentId: m.shipmentId, channel: m.channel, recipient: m.to, body: m.logBody ?? m.body, mode, status, providerId, createdAt: m.at ?? new Date() });
   return { mode, status };
 }

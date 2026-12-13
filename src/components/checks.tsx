@@ -22,3 +22,30 @@ export function ScoreGauge({ score, decision }: { score: number; decision: strin
     </div>
   );
 }
+
+const PILLAR_DEFS = [
+  { label: "Rider identity", keys: ["identity"] },
+  { label: "Geolocation", keys: ["geofence", "gps_quality"] },
+  { label: "Customer confirmation", keys: ["otp", "call"] },
+  { label: "Delivery evidence", keys: ["pod", "reason"] },
+];
+/** Zero-trust gateway summary: each pillar is only as strong as its weakest check. */
+export function GatewayPillars({ checks }: { checks: Check[] }) {
+  const rank = { pass: 0, warn: 1, fail: 2 } as const;
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Zero-trust gateway">
+      {PILLAR_DEFS.map((p) => {
+        const own = checks.filter((c) => p.keys.includes(c.key));
+        const worst = own.reduce<Check["status"] | null>((w, c) => (w === null || rank[c.status] > rank[w] ? c.status : w), null);
+        const tone = worst === "pass" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : worst === "warn" ? "border-amber-200 bg-amber-50 text-amber-800" : worst === "fail" ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-slate-50 text-slate-500";
+        const Icon = worst === "pass" ? CheckCircle2 : worst === "warn" ? AlertTriangle : XCircle;
+        return (
+          <div key={p.label} className={`rounded-lg border px-2.5 py-2 text-xs ${tone}`} title={own.map((c) => c.detail).join("\n")}>
+            <div className="flex items-center gap-1.5 font-medium"><Icon className="size-3.5 shrink-0" />{p.label}</div>
+            <div className="mt-0.5 opacity-80">{worst === null ? "not recorded" : worst === "pass" ? "verified" : worst === "warn" ? "needs confirmation" : "failed"}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

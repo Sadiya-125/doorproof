@@ -5,7 +5,8 @@ import type { Check } from "@/lib/risk";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DecisionBadge, InvBadge, StatusBadge, VerificationBadge } from "@/components/status";
-import { ChecksList, ScoreGauge } from "@/components/checks";
+import { ChecksList, GatewayPillars, ScoreGauge } from "@/components/checks";
+import { actorName } from "@/lib/actor-name";
 import { InvestigationActions } from "@/components/investigation-actions";
 import { buttonVariants } from "@/components/ui/button";
 import { ClaimBadge } from "@/components/status";
@@ -48,7 +49,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
             <CardContent className="space-y-2">
               {d.verifications.map((v) => {
                 const a = d.attempts.find((x) => x.id === v.attemptId);
-                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "call logged" : "no call") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ?? "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
+                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "doorstep WhatsApp sent" : "no doorstep contact") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ? a.proofType.replace("+", " and ") : "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
               })}
               {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
             </CardContent></Card>
@@ -82,22 +83,20 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
                 <div className="flex flex-col items-center gap-3">
                   <ScoreGauge score={focusVer.riskScore} decision={focusVer.decision} />
                   <DecisionBadge d={focusVer.decision} />
-                  {focusAttempt.photoData ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={focusAttempt.photoData} alt="Proof captured by the rider" className="h-28 w-40 rounded-md border object-cover" />
-                  ) : focusAttempt.photoRef ? <div className="grid h-28 w-40 place-items-center rounded-md border bg-slate-50 px-2 text-center text-xs text-slate-500">{focusAttempt.proofType === "signature" ? "Signature" : "Photo"} on file<br />(fingerprint below)</div>
-                  : <div className="grid h-28 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No proof captured</div>}
-                  <div className="max-w-40 break-all text-[10px] text-slate-400">{focusAttempt.photoRef ?? ""}</div>
+                  <ProofTile label="Photo" data={focusAttempt.photoData} fingerprint={focusAttempt.photoRef} />
+                  {focusAttempt.claimedStatus === "DELIVERED" ? <ProofTile label="Customer signature" data={focusAttempt.signatureData} fingerprint={focusAttempt.signatureRef} contain /> : null}
                 </div>
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2 text-sm">
-                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance ({focusAttempt.locationSource === "device" ? "device GPS" : "simulated location"})</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance ({focusAttempt.locationSource === "device" ? `device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""}` : "simulated location"})</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
                     {focusAttempt.claimedStatus === "UNDELIVERED"
                       ? <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Doorstep WhatsApp</div><div className="font-semibold">{(() => { const c = d.calls.find((x) => x.id === focusAttempt.callId); return !c ? "Never sent" : c.outcome === "replied" ? `Customer replied in ${c.talkSeconds}s` : c.outcome === "failed" ? "Not delivered" : "Sent, no reply"; })()}</div></div>
                       : <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>}
                     <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Customer confirmation</div><div className="font-semibold">{focusVer.customerConfirmation.replaceAll("_", " ")}</div></div>
                   </div>
                   {focusAttempt.undeliveredReason ? <p className="text-sm text-slate-600">Rider&apos;s reason: <strong>{focusAttempt.undeliveredReason}</strong></p> : null}
+                  <p className="text-xs text-slate-500">Submitted by {actorName(focusAttempt.submittedBy, d.names)}</p>
+                  <GatewayPillars checks={focusVer.checks as Check[]} />
                   <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} />
                   <ChecksList checks={focusVer.checks as Check[]} />
                   <p className="rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700"><strong>Next action: </strong>{focusVer.nextAction}</p>
@@ -111,7 +110,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
         <Card><CardHeader><CardTitle>Supervisor decision</CardTitle><CardDescription>Every action updates the shipment, the investigation and the TrustTrace ledger.</CardDescription></CardHeader>
           <CardContent>
             {open ? (canAct ? <InvestigationActions id={inv.id} /> : <p className="text-sm text-slate-500">Switch to the Supervisor or Administrator role in Settings to act on this case.</p>)
-              : <p className="text-sm text-slate-700">Closed as <InvBadge s={inv.status} /> by {inv.resolvedBy}{inv.resolution ? `: ${inv.resolution}` : ""}</p>}
+              : <p className="text-sm text-slate-700">Closed as <InvBadge s={inv.status} /> by {actorName(inv.resolvedBy, d.names)}{inv.resolution ? `: ${inv.resolution}` : ""}</p>}
             {inv.status === "REVERIFY_REQUESTED" ? <p className="mt-2 text-xs text-blue-800">Re-verification requested. The rider can submit a new status from the Rider App; the case stays open until a supervisor closes it.</p> : null}
           </CardContent></Card>
       ) : null}
@@ -125,7 +124,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
                 return (
                   <li key={e.seq} className="relative">
                     <span className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ${p.decision === "RED" ? "bg-red-500" : p.decision === "AMBER" ? "bg-amber-500" : p.decision === "GREEN" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                    <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{e.eventType.replaceAll("_", " ")}</span>{typeof p.decision === "string" ? <DecisionBadge d={p.decision} /> : null}<span className="text-xs text-slate-500">{fmtTime(e.createdAt)} · {e.actor}</span></div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{e.eventType.replaceAll("_", " ")}</span>{typeof p.decision === "string" ? <DecisionBadge d={p.decision} /> : null}<span className="text-xs text-slate-500">{fmtTime(e.createdAt)} · {actorName(e.actor, d.names)}</span></div>
                     {typeof p.explanation === "string" ? <div className="text-xs text-slate-500">{p.explanation}</div> : null}
                     {typeof p.note === "string" ? <div className="text-xs text-slate-500">Note: {p.note}</div> : null}
                     <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-slate-400"><Hash className="size-3" />#{e.seq} {e.hash.slice(0, 20)}…</div>
@@ -137,5 +136,18 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
           </CardContent></Card>
       </div>
     </div>
+  );
+}
+
+function ProofTile({ label, data, fingerprint, contain }: { label: string; data: string | null; fingerprint: string | null; contain?: boolean }) {
+  return (
+    <figure className="w-40 space-y-1">
+      {data ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={data} alt={`${label} captured at the door`} className={`h-24 w-40 rounded-md border bg-white ${contain ? "object-contain" : "object-cover"}`} />
+      ) : fingerprint ? <div className="grid h-24 w-40 place-items-center rounded-md border bg-slate-50 px-2 text-center text-xs text-slate-500">{label} on file<br />(fingerprint only)</div>
+      : <div className="grid h-24 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No {label.toLowerCase()}</div>}
+      <figcaption className="text-[10px] text-slate-500">{label}{fingerprint ? <span className="block break-all text-slate-400">{fingerprint}</span> : null}</figcaption>
+    </figure>
   );
 }

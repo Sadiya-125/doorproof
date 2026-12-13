@@ -16,7 +16,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const initial = typeof sp.shipment === "string" ? sp.shipment : undefined;
   return (
     <div className="dp-rise">
-      <PageHeader title="Rider App" subtitle="What the rider sees at the door. One tap to mark Delivered or Undelivered; DoorProof checks it before the tracking status changes. Rider location on this screen is simulated." />
+      <PageHeader title="Rider App" subtitle="What the rider sees at the door. The location, OTP, proof and doorstep contact are checked on the server before the tracking status changes." />
       <RiderSimulator key={initial ?? "default"} shipments={list} initialId={initial} canSubmit={s?.role === "admin" || s?.role === "rider"} />
     </div>
   );
