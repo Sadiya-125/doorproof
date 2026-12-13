@@ -33,15 +33,30 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="space-y-4">
         <Card><CardHeader><CardTitle>Shipment and parties</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="text-slate-500">{d.shipment.description} · {fmtInr(d.shipment.valueInr)}</div>
             <div className="flex gap-2"><User className="mt-0.5 size-4 text-slate-400" /><div><div className="font-medium">{d.customer.name}</div><div className="text-xs text-slate-500">Customer · {d.customer.disputes} past disputes</div></div></div>
             <div className="flex gap-2"><MapPin className="mt-0.5 size-4 text-slate-400" /><div className="text-slate-700">{d.customer.address}<div className="text-xs text-slate-500">{d.customer.lat.toFixed(5)}, {d.customer.lng.toFixed(5)}</div></div></div>
-            <div className="flex gap-2"><Phone className="mt-0.5 size-4 text-slate-400" /><span>{d.customer.phone} <span className="text-xs text-slate-400">(synthetic)</span></span></div>
+            <div className="flex gap-2"><Phone className="mt-0.5 size-4 text-slate-400" /><span>{d.customer.phone}</span></div>
             <div className="border-t border-slate-100 pt-2"><span className="font-medium">{d.rider.name}</span> <span className="text-xs text-slate-500">({d.rider.id}, {d.rider.vehicle}, {d.rider.hub})</span></div>
           </CardContent></Card>
+          <Card><CardHeader><CardTitle>Verification history</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {d.verifications.map((v) => {
+                const a = d.attempts.find((x) => x.id === v.attemptId);
+                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "call logged" : "no call") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ?? "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
+              })}
+              {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
+            </CardContent></Card>
+          <Card><CardHeader><CardTitle>Communication log</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span></div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
+              {d.comms.length === 0 ? <p className="text-sm text-slate-500">No messages.</p> : null}
+            </CardContent></Card>
+        </div>
 
         <Card className="lg:col-span-2"><CardHeader><CardTitle>Evidence under review</CardTitle><CardDescription>{focusAttempt ? `Attempt ${focusAttempt.id} · ${fmtTime(focusAttempt.createdAt)}` : "No delivery attempts yet"}</CardDescription></CardHeader>
           <CardContent>
@@ -53,12 +68,13 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
                   {focusAttempt.photoData ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={focusAttempt.photoData} alt="Proof captured by the rider" className="h-28 w-40 rounded-md border object-cover" />
-                  ) : <div className="grid h-28 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
+                  ) : focusAttempt.photoRef ? <div className="grid h-28 w-40 place-items-center rounded-md border bg-slate-50 px-2 text-center text-xs text-slate-500">{focusAttempt.proofType === "signature" ? "Signature" : "Photo"} on file<br />(fingerprint below)</div>
+                  : <div className="grid h-28 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No proof captured</div>}
                   <div className="max-w-40 break-all text-[10px] text-slate-400">{focusAttempt.photoRef ?? ""}</div>
                 </div>
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2 text-sm">
-                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance (simulated)</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance ({focusAttempt.locationSource === "device" ? "device GPS" : "simulated location"})</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
                     {focusAttempt.claimedStatus === "UNDELIVERED"
                       ? <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Masked call</div><div className="font-semibold">{(() => { const c = d.calls.find((x) => x.id === focusAttempt.callId); return c ? `${c.outcome.replace("_", " ")}, ${c.talkSeconds ? `${c.talkSeconds}s talk` : `${c.ringSeconds}s ring`}` : "None placed"; })()}</div></div>
                       : <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>}
@@ -83,7 +99,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
           </CardContent></Card>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div>
         <Card><CardHeader><CardTitle>Investigation timeline</CardTitle><CardDescription>Hash-chained TrustTrace events for this shipment</CardDescription></CardHeader>
           <CardContent>
             <ol className="relative space-y-3 border-l border-slate-200 pl-4">
@@ -102,21 +118,6 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
               {d.events.length === 0 ? <li className="text-sm text-slate-500">No events yet.</li> : null}
             </ol>
           </CardContent></Card>
-        <div className="space-y-4">
-          <Card><CardHeader><CardTitle>Verification history</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {d.verifications.map((v) => {
-                const a = d.attempts.find((x) => x.id === v.attemptId);
-                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "call logged" : "no call") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ?? "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
-              })}
-              {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
-            </CardContent></Card>
-          <Card><CardHeader><CardTitle>Communication log</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {d.comms.map((m) => <div key={m.id} className="rounded-lg border border-slate-100 p-2.5 text-sm"><div className="flex items-center gap-2"><MessageSquare className="size-3.5 text-slate-400" /><span className="font-medium uppercase text-xs">{m.channel}</span><Badge tone={m.mode === "live" ? "blue" : "slate"}>{m.mode}</Badge><span className="text-xs text-slate-500">{m.recipient} · {fmtTime(m.createdAt)}</span></div><div className="mt-1 text-xs text-slate-600">{m.body}</div></div>)}
-              {d.comms.length === 0 ? <p className="text-sm text-slate-500">No messages.</p> : null}
-            </CardContent></Card>
-        </div>
       </div>
     </div>
   );

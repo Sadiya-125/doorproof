@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MapPin, KeyRound, Send, Loader2, PhoneCall, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
+import { MapPin, LocateFixed, KeyRound, Send, Loader2, PhoneCall, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -27,17 +27,6 @@ function offset(lat: number, lng: number, m: number) {
 async function sha256Hex(s: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-function samplePhoto(label: string, door = false): string {
-  const c = document.createElement("canvas"); c.width = 320; c.height = 200;
-  const g = c.getContext("2d")!;
-  const grad = g.createLinearGradient(0, 0, 320, 200); grad.addColorStop(0, "#d0e2f5"); grad.addColorStop(1, "#6ea2dc");
-  g.fillStyle = grad; g.fillRect(0, 0, 320, 200);
-  if (door) { g.fillStyle = "#5b3a1e"; g.fillRect(125, 40, 70, 140); g.fillStyle = "#e7c27d"; g.beginPath(); g.arc(183, 112, 4, 0, 7); g.fill(); }
-  else { g.fillStyle = "#8b5a2b"; g.fillRect(110, 70, 100, 80); g.fillStyle = "#a0703f"; g.fillRect(110, 70, 100, 14); }
-  g.fillStyle = "#032e56"; g.font = "bold 13px sans-serif"; g.fillText(door ? "SAMPLE DOORSTEP PHOTO" : "SAMPLE DELIVERY PHOTO", 12, 22);
-  g.font = "11px sans-serif"; g.fillText(label, 12, 188);
-  return c.toDataURL("image/jpeg", 0.7);
 }
 async function downscale(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
@@ -66,11 +55,11 @@ function SignaturePad({ onChange }: { onChange: (data: string | null) => void })
 }
 
 const SCENARIOS = [
-  { key: "d-green", claim: "DELIVERED" as Claim, label: "Genuine delivery", hint: "At door, OTP, photo", tone: "GREEN" },
-  { key: "d-amber", claim: "DELIVERED" as Claim, label: "Unclear delivery", hint: "320 m, no OTP", tone: "AMBER" },
-  { key: "d-red", claim: "DELIVERED" as Claim, label: "Fake delivery", hint: "1.8 km, no OTP", tone: "RED" },
-  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Genuine undelivered", hint: "At door, call unanswered", tone: "GREEN" },
-  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Fake undelivered", hint: "2.4 km, never called", tone: "RED" },
+  { key: "d-green", claim: "DELIVERED" as Claim, label: "Delivered at the door", hint: "At the door, OTP sent", tone: "GREEN" },
+  { key: "d-amber", claim: "DELIVERED" as Claim, label: "Delivered nearby", hint: "320 m away, no OTP", tone: "AMBER" },
+  { key: "d-red", claim: "DELIVERED" as Claim, label: "Delivered from afar", hint: "1.8 km away, no OTP", tone: "RED" },
+  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Undelivered after a call", hint: "At the door, call unanswered", tone: "GREEN" },
+  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Undelivered, no call", hint: "2.4 km away, never called", tone: "RED" },
 ];
 
 export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean; voiceLive: boolean }) {
@@ -91,14 +80,24 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
 
-  const reset = () => { setLoc(null); setNear(null); setOtp(""); setProof(null); setProofType("photo"); setCall(null); setSimOtp(null); setOtpMsg(null); setScenario(null); setResult(null); setErr(null); };
+  const reset = () => { setLoc(null); setNear(null); setLocSource("simulated"); setAccuracy(null); setOtp(""); setProof(null); setProofType("photo"); setCall(null); setSimOtp(null); setOtpMsg(null); setScenario(null); setResult(null); setErr(null); };
   const [near, setNear] = useState<string | null>(null);
-  const place = (m: number) => {
-    if (!s) return;
-    const p = offset(s.lat, s.lng, m);
-    setLoc(p); setNear(null);
+  const [locSource, setLocSource] = useState<"device" | "simulated">("simulated");
+  const [accuracy, setAccuracy] = useState<number | null>(null);
+  const setPin = (p: { lat: number; lng: number }, source: "device" | "simulated", acc: number | null = null) => {
+    setLoc(p); setLocSource(source); setAccuracy(acc); setNear(null);
     reverseGeocode(p.lat, p.lng).then(setNear).catch(() => setNear(null));
   };
+  const place = (m: number) => { if (s) setPin(offset(s.lat, s.lng, m), "simulated"); };
+  function useDeviceGps() {
+    if (!("geolocation" in navigator)) { setErr("This browser cannot share its location."); return; }
+    setBusy("gps"); setErr(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setBusy(null); setPin({ lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6) }, "device", Math.round(pos.coords.accuracy)); },
+      (e) => { setBusy(null); setErr(e.code === e.PERMISSION_DENIED ? "Location permission was denied. Allow it in the browser to use device GPS." : "Could not read the device location."); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
 
   async function post<T>(url: string, body?: unknown): Promise<T | null> {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -113,7 +112,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
     setBusy(null);
     if (!j) return null;
     setSimOtp(j.simulatedOtp ?? null);
-    setOtpMsg(j.mode === "live" ? "OTP sent to the customer through Twilio." : "Twilio is not connected, so the OTP message is simulated.");
+    setOtpMsg(j.mode === "live" ? "OTP sent to the customer on WhatsApp. Ask them for the code." : "Twilio is not connected, so the OTP message is simulated.");
     return j.simulatedOtp ?? null;
   }
   async function placeCall(outcome?: "no_answer" | "answered" | "short_ring") {
@@ -129,11 +128,12 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
     reset(); setScenario(k);
     const sc = SCENARIOS.find((x) => x.key === k)!;
     setClaim(sc.claim);
-    if (k === "d-green") { place(12); setProof(samplePhoto(`${s.awb} handed over`)); setOtp((await issueOtp()) ?? ""); }
-    if (k === "d-amber") { place(320); setProof(samplePhoto(`${s.awb} near address`)); }
-    if (k === "d-red") { place(1800); setProof(samplePhoto(`${s.awb}`)); }
-    if (k === "u-green") { place(15); setProof(samplePhoto(`${s.awb} door closed`, true)); await placeCall("no_answer"); }
-    if (k === "u-red") { place(2400); }
+    // Test cases set the position (and, at the door, request the real OTP or place the call). Proof is captured by the rider.
+    if (k === "d-green") { place(12); const code = await issueOtp(); if (code) setOtp(code); }
+    if (k === "d-amber") place(320);
+    if (k === "d-red") place(1800);
+    if (k === "u-green") { place(15); await placeCall("no_answer"); }
+    if (k === "u-red") place(2400);
   }
 
   async function submit() {
@@ -143,7 +143,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
     setBusy("submit"); setErr(null);
     try {
       const j = await post<Result>("/api/attempts", {
-        shipmentId: s.id, claimType: claim, lat: loc.lat, lng: loc.lng,
+        shipmentId: s.id, claimType: claim, lat: loc.lat, lng: loc.lng, locationSource: locSource,
         otp: claim === "DELIVERED" ? otp || null : null,
         undeliveredReason: claim === "UNDELIVERED" ? reason : null,
         proofType: proof ? proofType : null, photoData: proof, photoHash: proof ? await sha256Hex(proof) : null,
@@ -181,14 +181,15 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
           </CardContent>
         </Card>
 
-        <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2"><MapPin className="size-4" />Rider location <Badge tone="amber">Simulated location</Badge></CardTitle></CardHeader>
+        <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2"><MapPin className="size-4" />Rider location {loc ? (locSource === "device" ? <Badge tone="blue">Device GPS{accuracy ? ` ±${accuracy} m` : ""}</Badge> : <Badge tone="amber">Simulated location</Badge>) : null}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {s ? <MapView label="Delivery address and rider location" center={{ lat: s.lat, lng: s.lng }} height={220}
-              points={[{ lat: s.lat, lng: s.lng, color: "#065dac", title: "Consignee address", size: 8 }, ...(loc ? [{ ...loc, color: decisionColor(decision ?? "AMBER"), title: "Rider (simulated)" }] : [])]}
+              points={[{ lat: s.lat, lng: s.lng, color: "#065dac", title: "Consignee address", size: 8 }, ...(loc ? [{ ...loc, color: decisionColor(decision ?? "AMBER"), title: locSource === "device" ? "Rider (device GPS)" : "Rider (simulated location)" }] : [])]}
               circles={[{ lat: s.lat, lng: s.lng, radiusM: 150, color: "#33a44c" }]}
               lines={loc ? [{ from: loc, to: { lat: s.lat, lng: s.lng }, color: decisionColor(decision ?? "AMBER") }] : []} /> : null}
             {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
             <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy === "gps"} onClick={useDeviceGps}>{busy === "gps" ? <Loader2 className="animate-spin" /> : <LocateFixed />}Use my GPS</Button>
               {[[12, "At the door"], [320, "320 m away"], [1800, "1.8 km away"], [2400, "2.4 km away"]].map(([m, l]) => <Button key={m} size="sm" variant="outline" onClick={() => place(m as number)}>{l}</Button>)}
             </div>
           </CardContent></Card>
@@ -245,7 +246,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: {
                   ) : <div className="grid h-20 w-32 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
                   <div className="flex flex-col gap-1.5">
                     <label className={buttonVariants({ variant: "outline", size: "sm" })}><Camera />Take or upload<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setProof(await downscale(f)); }} /></label>
-                    <Button size="sm" variant="ghost" onClick={() => s && setProof(samplePhoto(s.awb, claim === "UNDELIVERED"))}>Use sample photo</Button>
+                    {proof ? <Button size="sm" variant="ghost" onClick={() => setProof(null)}>Remove</Button> : null}
                   </div>
                 </div>
               )}

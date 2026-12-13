@@ -38,7 +38,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-0.5 flex items-center justify-between gap-2 text-white">{session?.name ?? "Guest"} {userButton}</div>
           <div className="mt-1 capitalize text-blue-200">Role: {session?.role ?? "none"}</div>
           <div className="mt-3 space-y-0.5 text-[11px] text-blue-300">
-            <div>Rider location: simulated</div>
+            <div>Rider location: device GPS or test position</div>
             {twilioMode === "simulated" ? <div>WhatsApp / SMS: simulated</div> : <div>WhatsApp: Twilio live</div>}
             {voiceMode === "simulated" ? <div>Masked calls: simulated</div> : null}
             {dbMode === "embedded" ? <div>Storage: in-memory</div> : null}

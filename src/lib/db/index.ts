@@ -8,6 +8,9 @@ export type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const dbMode: "neon" | "embedded" = process.env.DATABASE_URL ? "neon" : "embedded";
 
+const SEED_VERSION = "2026-12-13.2";
+const TRUNCATE_ALL = `TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders, users RESTART IDENTITY CASCADE`;
+
 const g = globalThis as unknown as { __doorproofDb?: Promise<DB> };
 
 async function create(): Promise<DB> {
@@ -26,11 +29,17 @@ async function create(): Promise<DB> {
   const probe = await db.execute(sql.raw(`select to_regclass('public.call_logs') is not null as ready`));
   const rows = (probe as unknown as { rows?: { ready: boolean }[] }).rows ?? (probe as unknown as { ready: boolean }[]);
   if (!rows[0]?.ready) for (const stmt of DDL) await db.execute(sql.raw(stmt));
+  // Dataset version: bump SEED_VERSION when the reference dataset changes, and every instance reseeds once.
+  await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS app_meta (key text PRIMARY KEY, value text NOT NULL)`));
+  const metaRes = await db.execute(sql.raw(`SELECT value FROM app_meta WHERE key = 'seed_version'`));
+  const meta = ((metaRes as unknown as { rows?: { value: string }[] }).rows ?? (metaRes as unknown as { value: string }[]))[0]?.value;
   const [{ n }] = (await db.select({ n: sql<number>`count(*)::int` }).from(schema.shipments));
-  if (Number(n) === 0) {
+  if (Number(n) === 0 || meta !== SEED_VERSION) {
     const { seed } = await import("./seed");
     try {
+      if (Number(n) > 0) await db.execute(sql.raw(TRUNCATE_ALL));
       await seed(db);
+      await db.execute(sql.raw(`INSERT INTO app_meta (key, value) VALUES ('seed_version', '${SEED_VERSION}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`));
     } catch (e) {
       // Another serverless instance seeded at the same moment (seed IDs are deterministic, so ours collides). Use theirs.
       if (!/duplicate key|unique constraint/i.test(String((e as { cause?: unknown }).cause ?? e))) throw e;
@@ -51,7 +60,7 @@ export function getDb(): Promise<DB> {
 
 export async function resetDb(): Promise<void> {
   const db = await getDb();
-  await db.execute(sql.raw(`TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders, users RESTART IDENTITY CASCADE`));
+  await db.execute(sql.raw(TRUNCATE_ALL));
   const { seed } = await import("./seed");
   await seed(db);
 }

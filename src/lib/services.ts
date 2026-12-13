@@ -11,6 +11,7 @@ export interface AttemptInput {
   shipmentId: string;
   lat: number;
   lng: number;
+  locationSource?: "device" | "simulated";
   claimType?: ClaimType;
   undeliveredReason?: string | null;
   proofType?: "photo" | "signature" | null;
@@ -29,7 +30,8 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const { s, c } = row;
   if (s.status === "DELIVERED") throw new Error("Shipment is already verified as delivered");
   const claimType: ClaimType = input.claimType ?? "DELIVERED";
-  const proofType = input.photoData ? (input.proofType ?? "photo") : null;
+  const hasProof = !!(input.photoData || input.photoHash);
+  const proofType = hasProof ? (input.proofType ?? "photo") : null;
 
   const distanceM = haversineM(input.lat, input.lng, c.lat, c.lng);
   const otpProvided = claimType === "DELIVERED" && !!input.otp && input.otp.trim().length > 0;
@@ -56,8 +58,8 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   });
 
   const attemptId = newId("att");
-  const photoRef = input.photoData ? `sha256:${input.photoHash ?? "unhashed"}` : null;
-  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: "simulated", distanceM, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
+  const photoRef = hasProof ? `sha256:${input.photoHash ?? "unhashed"}` : null;
+  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: input.locationSource ?? "simulated", distanceM, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
 
   const verificationId = newId("ver");
   await db.insert(verificationResults).values({ id: verificationId, attemptId, shipmentId: s.id, riskScore: risk.score, decision: risk.decision, checks: risk.checks, reasons: risk.reasons, nextAction: risk.nextAction, customerConfirmation: risk.decision === "AMBER" ? "PENDING" : "NOT_REQUIRED", createdAt: at });
@@ -86,7 +88,7 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
     data: {
       attemptId, riderId: s.riderId,
       claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null,
-      location: { lat: input.lat, lng: input.lng, source: "simulated" },
+      location: { lat: input.lat, lng: input.lng, source: input.locationSource ?? "simulated" },
       distanceM, otpResult: claimType === "UNDELIVERED" ? "NOT_APPLICABLE" : otpValid ? "VERIFIED" : otpProvided ? "MISMATCH" : "MISSING",
       proofType, call: claimType === "UNDELIVERED" ? call : null,
       photoRef, riskScore: risk.score, decision: risk.decision,

@@ -9,6 +9,7 @@ const Body = z.object({
   shipmentId: z.string().min(1).max(40),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  locationSource: z.enum(["device", "simulated"]).default("simulated"),
   claimType: z.enum(["DELIVERED", "UNDELIVERED"]).default("DELIVERED"),
   undeliveredReason: z.string().max(60).optional().nullable(),
   proofType: z.enum(["photo", "signature"]).optional().nullable(),
