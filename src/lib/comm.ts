@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import { communicationLogs } from "./db/schema";
 import { newId } from "./ids";
+import { testRecipient, twilioPost } from "./twilio";
 
 export const twilioMode: "live" | "simulated" =
   process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WHATSAPP_NUMBER ? "live" : "simulated";
@@ -12,21 +13,15 @@ export async function sendMessage(db: DB, m: { shipmentId: string | null; channe
   let mode: "live" | "simulated" = m.forceSimulated ? "simulated" : twilioMode;
   if (mode === "live") {
     try {
-      const sid = process.env.TWILIO_ACCOUNT_SID!;
       const from = process.env.TWILIO_WHATSAPP_NUMBER!;
-      const body = new URLSearchParams({
-        To: m.channel === "whatsapp" ? `whatsapp:${m.to}` : m.to,
+      const to = testRecipient() ?? m.to;
+      const r = await twilioPost("Messages.json", {
+        To: m.channel === "whatsapp" ? `whatsapp:${to}` : to,
         From: m.channel === "whatsapp" ? (from.startsWith("whatsapp:") ? from : `whatsapp:${from}`) : from.replace(/^whatsapp:/, ""),
         Body: m.body,
       });
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-        method: "POST",
-        headers: { Authorization: "Basic " + Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" },
-        body,
-      });
-      const json = (await res.json()) as { sid?: string; status?: string; message?: string };
-      status = res.ok ? json.status ?? "queued" : `failed: ${json.message ?? res.status}`;
-      providerId = json.sid ?? null;
+      status = r.status;
+      providerId = r.sid;
     } catch (err) {
       status = `failed: ${(err as Error).message}`;
     }

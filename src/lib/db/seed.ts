@@ -3,6 +3,7 @@ import type { DB } from "./index";
 import { customers, riders, shipments, users } from "./schema";
 import { offsetM } from "../geo";
 import { submitAttempt, actOnInvestigation, recordCustomerResponse } from "../services";
+import { placeMaskedCall } from "../calls";
 import { eq } from "drizzle-orm";
 import { withSeededIds } from "../ids";
 import { verificationResults } from "./schema";
@@ -84,11 +85,11 @@ async function seedData(db: DB) {
   await db.insert(shipments).values(shipRows);
 
   // Historical attempts across the last 6 days, in chronological order.
-  type Kind = "green" | "amber" | "red" | "red-burst";
+  type Kind = "green" | "amber" | "red" | "red-burst" | "undel-ok" | "undel-fake";
   const plan: { idx: number; kind: Kind }[] = [];
   for (let i = 0; i < 30; i++) {
     const s = shipRows[i];
-    const kind: Kind = s.riderId === "RDR-07" && i % 2 === 0 ? "red" : i % 11 === 3 ? "red-burst" : i % 6 === 1 ? "amber" : "green";
+    const kind: Kind = s.riderId === "RDR-07" && i % 2 === 0 ? "red" : i % 11 === 3 ? "red-burst" : i % 6 === 1 ? "amber" : i % 7 === 5 ? "undel-ok" : i % 13 === 9 ? "undel-fake" : "green";
     plan.push({ idx: i, kind });
   }
   const start = Date.now() - 6 * 24 * 3600 * 1000;
@@ -108,7 +109,15 @@ async function seedData(db: DB) {
       if (p.kind === "red") at = new Date(at.getTime() - (at.getTime() % 86400000) + 17.5 * 3600 * 1000 + r() * 3 * 3600 * 1000); // late-night IST
       if (at.getTime() > Date.now()) at = new Date(Date.now() - 2 * 3600 * 1000);
     }
+    const undelivered = p.kind === "undel-ok" || p.kind === "undel-fake";
+    if (p.kind === "undel-ok") {
+      otp = null;
+      await placeMaskedCall(db, { shipmentId: s.id, actor: `seed:${s.riderId}`, simulatedOutcome: "no_answer", at: new Date(at.getTime() - 4 * 60000) });
+    }
+    if (p.kind === "undel-fake") { otp = null; photo = null; loc = offsetM(c.lat, c.lng, 2600 + r() * 1500); }
     const res = await submitAttempt(db, {
+      claimType: undelivered ? "UNDELIVERED" : "DELIVERED", undeliveredReason: undelivered ? "Customer not available" : null,
+      proofType: photo ? "photo" : null,
       shipmentId: s.id, lat: loc.lat, lng: loc.lng, otp,
       photoData: photo ? SEED_PHOTO : null, photoHash: photo ? "synthetic-placeholder" : null, actor: `seed:${s.riderId}`, at, forceSimulatedComms: true,
     }).catch(() => null);
@@ -116,7 +125,7 @@ async function seedData(db: DB) {
   }
 
   // Resolve some history so the investigation centre shows a realistic mix.
-  const reds = created.filter((c) => c.investigationId);
+  const reds = created.filter((c) => c.investigationId && c.kind !== "undel-fake");
   for (const [i, c] of reds.entries()) {
     if (i % 3 === 0) await actOnInvestigation(db, c.investigationId!, "reject", "Rider GPS trail inconsistent with address (synthetic case).", "seed:supervisor");
     else if (i % 3 === 1 && i < reds.length - 2) await actOnInvestigation(db, c.investigationId!, "reverify", "Asked rider to return with OTP (synthetic case).", "seed:supervisor");

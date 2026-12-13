@@ -8,6 +8,8 @@ import { DecisionBadge, InvBadge, StatusBadge, VerificationBadge } from "@/compo
 import { ChecksList, ScoreGauge } from "@/components/checks";
 import { InvestigationActions } from "@/components/investigation-actions";
 import { buttonVariants } from "@/components/ui/button";
+import { ClaimBadge } from "@/components/status";
+import { CaseMap } from "@/components/case-map";
 import { fmtDist, fmtInr, fmtTime } from "@/lib/utils";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof loadShipmentDetail>>>;
@@ -24,8 +26,9 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
         <span className="text-sm text-slate-500">{d.shipment.awb}</span>
         <StatusBadge s={d.shipment.status} /><VerificationBadge s={d.shipment.verificationState} />
         {inv ? <InvBadge s={inv.status} /> : null}
+        {focusAttempt ? <ClaimBadge c={focusAttempt.claimedStatus} /> : null}
         <div className="ml-auto flex gap-2">
-          {d.shipment.status !== "DELIVERED" ? <Link href={`/rider?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Open in Rider Simulator</Link> : null}
+          {d.shipment.status === "OUT_FOR_DELIVERY" ? <Link href={`/rider?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Open in Rider App</Link> : null}
           <Link href={`/trusttrace?shipment=${d.shipment.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>View TrustTrace</Link>
         </div>
       </div>
@@ -49,16 +52,20 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
                   <DecisionBadge d={focusVer.decision} />
                   {focusAttempt.photoData ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={focusAttempt.photoData} alt="Delivery photo evidence" className="h-28 w-40 rounded-md border object-cover" />
+                    <img src={focusAttempt.photoData} alt="Proof captured by the rider" className="h-28 w-40 rounded-md border object-cover" />
                   ) : <div className="grid h-28 w-40 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
                   <div className="max-w-40 break-all text-[10px] text-slate-400">{focusAttempt.photoRef ?? ""}</div>
                 </div>
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2 text-sm">
                     <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Distance (simulated)</div><div className="font-semibold">{fmtDist(focusAttempt.distanceM)}</div></div>
-                    <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>
+                    {focusAttempt.claimedStatus === "UNDELIVERED"
+                      ? <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Masked call</div><div className="font-semibold">{(() => { const c = d.calls.find((x) => x.id === focusAttempt.callId); return c ? `${c.outcome.replace("_", " ")}, ${c.talkSeconds ? `${c.talkSeconds}s talk` : `${c.ringSeconds}s ring`}` : "None placed"; })()}</div></div>
+                      : <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">OTP</div><div className="font-semibold">{focusAttempt.otpValid ? "Verified" : focusAttempt.otpProvided ? "Mismatch" : "Missing"}</div></div>}
                     <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">Customer confirmation</div><div className="font-semibold">{focusVer.customerConfirmation.replaceAll("_", " ")}</div></div>
                   </div>
+                  {focusAttempt.undeliveredReason ? <p className="text-sm text-slate-600">Rider&apos;s reason: <strong>{focusAttempt.undeliveredReason}</strong></p> : null}
+                  <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} />
                   <ChecksList checks={focusVer.checks as Check[]} />
                   <p className="rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700"><strong>Next action: </strong>{focusVer.nextAction}</p>
                 </div>
@@ -72,7 +79,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
           <CardContent>
             {open ? (canAct ? <InvestigationActions id={inv.id} /> : <p className="text-sm text-slate-500">Switch to the Supervisor or Administrator role in Settings to act on this case.</p>)
               : <p className="text-sm text-slate-700">Closed as <InvBadge s={inv.status} /> by {inv.resolvedBy}{inv.resolution ? `: ${inv.resolution}` : ""}</p>}
-            {inv.status === "REVERIFY_REQUESTED" ? <p className="mt-2 text-xs text-violet-700">Re-verification requested. The rider can submit a new attempt from the Rider Simulator; the case stays open until a supervisor closes it.</p> : null}
+            {inv.status === "REVERIFY_REQUESTED" ? <p className="mt-2 text-xs text-blue-800">Re-verification requested. The rider can submit a new status from the Rider App; the case stays open until a supervisor closes it.</p> : null}
           </CardContent></Card>
       ) : null}
 
@@ -100,7 +107,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
             <CardContent className="space-y-2">
               {d.verifications.map((v) => {
                 const a = d.attempts.find((x) => x.id === v.attemptId);
-                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a ? fmtDist(a.distanceM) : ""} · OTP {a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"} · photo {a?.photoRef ? "yes" : "no"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
+                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "call logged" : "no call") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ?? "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
               })}
               {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
             </CardContent></Card>

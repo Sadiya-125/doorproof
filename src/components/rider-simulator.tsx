@@ -1,18 +1,24 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MapPin, Camera, KeyRound, Send, Loader2, Navigation, ImagePlus, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight } from "lucide-react";
+import { MapPin, KeyRound, Send, Loader2, PhoneCall, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { DecisionBadge, StatusBadge, VerificationBadge } from "@/components/status";
+import { StatusBadge, VerificationBadge } from "@/components/status";
 import { ChecksList, ScoreGauge } from "@/components/checks";
+import { DoorRadar, MapView, decisionColor, reverseGeocode } from "@/components/maps";
+import { cn } from "@/lib/utils";
 import type { RiskResult } from "@/lib/risk";
 
 export interface SimShipment { id: string; awb: string; description: string; status: string; verificationState: string; customer: string; phone: string; address: string; lat: number; lng: number; rider: string; riderId: string; hub: string }
-interface Result { attemptId: string; investigationId: string | null; distanceM: number; statusBefore: string; statusAfter: string; verificationState: string; risk: RiskResult; event: { seq: number; hash: string; prevHash: string } }
+interface Result { attemptId: string; investigationId: string | null; claimType: string; distanceM: number; statusBefore: string; statusAfter: string; verificationState: string; risk: RiskResult; event: { seq: number; hash: string; prevHash: string } }
+interface CallResult { id: string; mode: string; outcome: string; ringSeconds: number; talkSeconds: number; maskedNumber: string }
+type Claim = "DELIVERED" | "UNDELIVERED";
+type Proof = "photo" | "signature";
+const REASONS = ["Customer not available", "Address not found", "Customer refused", "Premises closed"];
 
 function offset(lat: number, lng: number, m: number) {
   const d = m / Math.SQRT2;
@@ -22,14 +28,15 @@ async function sha256Hex(s: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-function samplePhoto(label: string): string {
+function samplePhoto(label: string, door = false): string {
   const c = document.createElement("canvas"); c.width = 320; c.height = 200;
   const g = c.getContext("2d")!;
-  const grad = g.createLinearGradient(0, 0, 320, 200); grad.addColorStop(0, "#cbd5e1"); grad.addColorStop(1, "#94a3b8");
+  const grad = g.createLinearGradient(0, 0, 320, 200); grad.addColorStop(0, "#d0e2f5"); grad.addColorStop(1, "#6ea2dc");
   g.fillStyle = grad; g.fillRect(0, 0, 320, 200);
-  g.fillStyle = "#8b5a2b"; g.fillRect(110, 70, 100, 80); g.fillStyle = "#a0703f"; g.fillRect(110, 70, 100, 14);
-  g.fillStyle = "#0f172a"; g.font = "bold 13px sans-serif"; g.fillText("SIMULATED DELIVERY PHOTO", 12, 22);
-  g.font = "11px sans-serif"; g.fillText(label, 12, 188); g.fillText(new Date().toISOString(), 170, 188);
+  if (door) { g.fillStyle = "#5b3a1e"; g.fillRect(125, 40, 70, 140); g.fillStyle = "#e7c27d"; g.beginPath(); g.arc(183, 112, 4, 0, 7); g.fill(); }
+  else { g.fillStyle = "#8b5a2b"; g.fillRect(110, 70, 100, 80); g.fillStyle = "#a0703f"; g.fillRect(110, 70, 100, 14); }
+  g.fillStyle = "#032e56"; g.font = "bold 13px sans-serif"; g.fillText(door ? "SAMPLE DOORSTEP PHOTO" : "SAMPLE DELIVERY PHOTO", 12, 22);
+  g.font = "11px sans-serif"; g.fillText(label, 12, 188);
   return c.toDataURL("image/jpeg", 0.7);
 }
 async function downscale(file: File): Promise<string> {
@@ -43,162 +50,247 @@ async function downscale(file: File): Promise<string> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean }) {
+function SignaturePad({ onChange }: { onChange: (data: string | null) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const pos = (e: React.PointerEvent<HTMLCanvasElement>) => { const r = e.currentTarget.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * 320, y: ((e.clientY - r.top) / r.height) * 120 }; };
+  return (
+    <div className="space-y-1.5">
+      <canvas ref={ref} width={320} height={120} aria-label="Customer signature pad" className="h-28 w-full touch-none rounded-md border border-slate-300 bg-white"
+        onPointerDown={(e) => { const g = ref.current!.getContext("2d")!; const p = pos(e); drawing.current = true; g.lineWidth = 2.2; g.lineCap = "round"; g.strokeStyle = "#032e56"; g.beginPath(); g.moveTo(p.x, p.y); e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { if (!drawing.current) return; const g = ref.current!.getContext("2d")!; const p = pos(e); g.lineTo(p.x, p.y); g.stroke(); }}
+        onPointerUp={() => { drawing.current = false; onChange(ref.current!.toDataURL("image/png")); }} />
+      <Button size="sm" variant="ghost" onClick={() => { ref.current!.getContext("2d")!.clearRect(0, 0, 320, 120); onChange(null); }}><Eraser />Clear signature</Button>
+    </div>
+  );
+}
+
+const SCENARIOS = [
+  { key: "d-green", claim: "DELIVERED" as Claim, label: "Genuine delivery", hint: "At door, OTP, photo", tone: "GREEN" },
+  { key: "d-amber", claim: "DELIVERED" as Claim, label: "Unclear delivery", hint: "320 m, no OTP", tone: "AMBER" },
+  { key: "d-red", claim: "DELIVERED" as Claim, label: "Fake delivery", hint: "1.8 km, no OTP", tone: "RED" },
+  { key: "u-green", claim: "UNDELIVERED" as Claim, label: "Genuine undelivered", hint: "At door, call unanswered", tone: "GREEN" },
+  { key: "u-red", claim: "UNDELIVERED" as Claim, label: "Fake undelivered", hint: "2.4 km, never called", tone: "RED" },
+];
+
+export function RiderSimulator({ shipments, initialId, canSubmit, voiceLive }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean; voiceLive: boolean }) {
   const router = useRouter();
   const [id, setId] = useState(initialId && shipments.some((s) => s.id === initialId) ? initialId : shipments[0]?.id ?? "");
   const s = useMemo(() => shipments.find((x) => x.id === id), [shipments, id]);
-  const [lat, setLat] = useState<string>(""); const [lng, setLng] = useState<string>("");
-  const [otp, setOtp] = useState(""); const [photo, setPhoto] = useState<string | null>(null);
-  const [simulatedOtp, setSimulatedOtp] = useState<string | null>(null);
-  const [scenario, setScenario] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [claim, setClaim] = useState<Claim>("DELIVERED");
+  const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
+  const [otp, setOtp] = useState("");
+  const [proofType, setProofType] = useState<Proof>("photo");
+  const [proof, setProof] = useState<string | null>(null);
+  const [reason, setReason] = useState(REASONS[0]);
+  const [call, setCall] = useState<CallResult | null>(null);
+  const [simOtp, setSimOtp] = useState<string | null>(null);
   const [otpMsg, setOtpMsg] = useState<string | null>(null);
+  const [scenario, setScenario] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
 
-  const reset = () => { setLat(""); setLng(""); setOtp(""); setPhoto(null); setResult(null); setErr(null); setScenario(null); setSimulatedOtp(null); setOtpMsg(null); };
-  const place = (m: number) => { if (!s) return; const p = offset(s.lat, s.lng, m); setLat(String(p.lat)); setLng(String(p.lng)); };
+  const reset = () => { setLoc(null); setNear(null); setOtp(""); setProof(null); setProofType("photo"); setCall(null); setSimOtp(null); setOtpMsg(null); setScenario(null); setResult(null); setErr(null); };
+  const [near, setNear] = useState<string | null>(null);
+  const place = (m: number) => {
+    if (!s) return;
+    const p = offset(s.lat, s.lng, m);
+    setLoc(p); setNear(null);
+    reverseGeocode(p.lat, p.lng).then(setNear).catch(() => setNear(null));
+  };
 
-  async function issueOtp(): Promise<string | null> {
-    if (!s) return null;
-    const res = await fetch(`/api/otp/${s.id}`, { method: "POST" });
+  async function post<T>(url: string, body?: unknown): Promise<T | null> {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const j = await res.json();
-    if (!res.ok) { setErr(j.error ?? "Could not issue OTP"); return null; }
-    setSimulatedOtp(j.simulatedOtp ?? null);
-    setOtpMsg(j.mode === "live" ? "OTP sent to customer by SMS via Twilio." : "Twilio is not configured, so the SMS was simulated. The issued code is shown below.");
+    if (!res.ok) { setErr(j.error ?? "Request failed"); return null; }
+    return j as T;
+  }
+  async function issueOtp() {
+    if (!s) return null;
+    setBusy("otp");
+    const j = await post<{ mode: string; simulatedOtp?: string }>(`/api/otp/${s.id}`);
+    setBusy(null);
+    if (!j) return null;
+    setSimOtp(j.simulatedOtp ?? null);
+    setOtpMsg(j.mode === "live" ? "OTP sent to the customer through Twilio." : "Twilio is not connected, so the OTP message is simulated.");
     return j.simulatedOtp ?? null;
   }
-
-  async function applyScenario(kind: "GREEN" | "AMBER" | "RED") {
+  async function placeCall(outcome?: "no_answer" | "answered" | "short_ring") {
     if (!s) return;
-    setResult(null); setErr(null); setScenario(kind);
-    if (kind === "GREEN") { place(12); setPhoto(samplePhoto(`${s.awb} at door`)); const code = await issueOtp(); setOtp(code ?? ""); }
-    if (kind === "AMBER") { place(320); setOtp(""); setPhoto(samplePhoto(`${s.awb} near address`)); }
-    if (kind === "RED") { place(1800); setOtp(""); setPhoto(samplePhoto(`${s.awb} unverified`)); }
+    setBusy("call"); setErr(null);
+    const j = await post<CallResult>("/api/calls", { shipmentId: s.id, simulatedOutcome: voiceLive ? undefined : outcome ?? "no_answer" });
+    setBusy(null);
+    if (j) setCall(j);
+  }
+
+  async function applyScenario(k: string) {
+    if (!s) return;
+    reset(); setScenario(k);
+    const sc = SCENARIOS.find((x) => x.key === k)!;
+    setClaim(sc.claim);
+    if (k === "d-green") { place(12); setProof(samplePhoto(`${s.awb} handed over`)); setOtp((await issueOtp()) ?? ""); }
+    if (k === "d-amber") { place(320); setProof(samplePhoto(`${s.awb} near address`)); }
+    if (k === "d-red") { place(1800); setProof(samplePhoto(`${s.awb}`)); }
+    if (k === "u-green") { place(15); setProof(samplePhoto(`${s.awb} door closed`, true)); await placeCall("no_answer"); }
+    if (k === "u-red") { place(2400); }
   }
 
   async function submit() {
     if (!s) return;
-    const la = Number(lat), ln = Number(lng);
-    if (!lat || !lng || Number.isNaN(la) || Number.isNaN(ln)) { setErr("Set a simulated location first (use a preset or enter coordinates)."); return; }
-    if (otp && !/^\d{6}$/.test(otp)) { setErr("OTP must be 6 digits, or left empty."); return; }
-    setBusy(true); setErr(null);
+    if (!loc) { setErr("Set the rider location first (pick a scenario or a location preset)."); return; }
+    if (claim === "DELIVERED" && otp && !/^\d{6}$/.test(otp)) { setErr("OTP must be 6 digits, or left empty."); return; }
+    setBusy("submit"); setErr(null);
     try {
-      const res = await fetch("/api/attempts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shipmentId: s.id, lat: la, lng: ln, otp: otp || null, photoData: photo, photoHash: photo ? await sha256Hex(photo) : null }) });
-      const j = await res.json();
-      if (!res.ok) { setErr(j.error ?? "Submission failed"); return; }
-      setResult(j); router.refresh();
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+      const j = await post<Result>("/api/attempts", {
+        shipmentId: s.id, claimType: claim, lat: loc.lat, lng: loc.lng,
+        otp: claim === "DELIVERED" ? otp || null : null,
+        undeliveredReason: claim === "UNDELIVERED" ? reason : null,
+        proofType: proof ? proofType : null, photoData: proof, photoHash: proof ? await sha256Hex(proof) : null,
+      });
+      if (j) { setResult(j); router.refresh(); }
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   }
 
-  if (shipments.length === 0) return <Card><CardContent className="p-8 text-center text-sm text-slate-500">All shipments are delivered. Reset the dataset in Settings to start again.</CardContent></Card>;
+  if (shipments.length === 0) return <Card><CardContent className="p-8 text-center text-sm text-slate-500">Every shipment has a final status. Reset the dataset in Settings to start again.</CardContent></Card>;
 
-  const dist = s && lat && lng ? Math.round(haversine(Number(lat), Number(lng), s.lat, s.lng)) : null;
-  const Icon = result?.risk.decision === "GREEN" ? ShieldCheck : result?.risk.decision === "AMBER" ? ShieldQuestion : ShieldAlert;
+  const decision = result?.risk.decision;
+  const Icon = decision === "GREEN" ? ShieldCheck : decision === "AMBER" ? ShieldQuestion : ShieldAlert;
+  const toneBg = decision === "GREEN" ? "bg-emerald-50" : decision === "AMBER" ? "bg-amber-50" : "bg-red-50";
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Card><CardHeader><CardTitle>1. Assigned shipment</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <select aria-label="Select shipment" value={id} onChange={(e) => { setId(e.target.value); reset(); }} className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
-              {shipments.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.customer} · {x.rider}{x.verificationState !== "NONE" ? ` · ${x.verificationState.replaceAll("_", " ")}` : ""}</option>)}
+        <Card>
+          <CardContent className="space-y-3 pt-5">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Scenarios">
+              {SCENARIOS.map((sc) => (
+                <button key={sc.key} onClick={() => applyScenario(sc.key)} className={cn("flex min-w-36 flex-1 flex-col items-start rounded-lg border px-3 py-2 text-left text-sm transition hover:border-blue-300 hover:bg-blue-50/50", scenario === sc.key ? "border-blue-600 ring-2 ring-blue-600/20" : "border-slate-200 bg-white")}>
+                  <span className="flex items-center gap-1.5 font-medium"><span className="size-2 rounded-full" style={{ background: decisionColor(sc.tone) }} />{sc.label}</span>
+                  <span className="text-xs text-slate-500">{sc.hint}</span>
+                </button>
+              ))}
+            </div>
+            <select aria-label="Assigned shipment" value={id} onChange={(e) => { setId(e.target.value); reset(); }} className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+              {shipments.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.customer} · {x.rider}{x.verificationState !== "NONE" ? ` · ${x.verificationState.replaceAll("_", " ").toLowerCase()}` : ""}</option>)}
             </select>
-            {s ? <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-sm">
-              <div><div className="text-xs text-slate-500">Customer</div><div className="font-medium">{s.customer}</div><div className="text-xs text-slate-500">{s.phone}</div></div>
-              <div><div className="text-xs text-slate-500">Rider</div><div className="font-medium">{s.rider}</div><div className="text-xs text-slate-500">{s.hub}</div></div>
-              <div className="col-span-2"><div className="text-xs text-slate-500">Deliver to</div><div>{s.address}</div><div className="text-xs text-slate-500">{s.lat.toFixed(5)}, {s.lng.toFixed(5)} · {s.description}</div></div>
-              <div className="col-span-2 flex items-center gap-2"><span className="text-xs text-slate-500">Official status</span><StatusBadge s={s.status} /><VerificationBadge s={s.verificationState} /></div>
+            {s ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+              <div><div className="font-medium">{s.customer} <span className="font-normal text-slate-500">· {s.description}</span></div><div className="text-xs text-slate-500">{s.address}</div></div>
+              <div className="flex items-center gap-1.5"><StatusBadge s={s.status} /><VerificationBadge s={s.verificationState} /></div>
             </div> : null}
-          </CardContent></Card>
+          </CardContent>
+        </Card>
 
-        <Card><CardHeader><CardTitle>Scenarios</CardTitle><CardDescription>Prefill the evidence for each outcome, then submit.</CardDescription></CardHeader>
-          <CardContent className="grid grid-cols-3 gap-2">
-            <Button variant="outline" className={scenario === "GREEN" ? "ring-2 ring-emerald-500" : ""} onClick={() => applyScenario("GREEN")}><span className="size-2 rounded-full bg-emerald-500" />At door + OTP</Button>
-            <Button variant="outline" className={scenario === "AMBER" ? "ring-2 ring-amber-500" : ""} onClick={() => applyScenario("AMBER")}><span className="size-2 rounded-full bg-amber-500" />Nearby, no OTP</Button>
-            <Button variant="outline" className={scenario === "RED" ? "ring-2 ring-red-500" : ""} onClick={() => applyScenario("RED")}><span className="size-2 rounded-full bg-red-500" />1.8 km, no OTP</Button>
-          </CardContent></Card>
-
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><MapPin className="size-4" />2. Location <Badge tone="amber">Simulated</Badge></CardTitle><CardDescription>Simulated coordinates. DoorProof recomputes distance on the server.</CardDescription></CardHeader>
+        <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2"><MapPin className="size-4" />Rider location <Badge tone="amber">Simulated location</Badge></CardTitle></CardHeader>
           <CardContent className="space-y-3">
+            {s ? <MapView label="Delivery address and rider location" center={{ lat: s.lat, lng: s.lng }} height={220}
+              points={[{ lat: s.lat, lng: s.lng, color: "#065dac", title: "Consignee address", size: 8 }, ...(loc ? [{ ...loc, color: decisionColor(decision ?? "AMBER"), title: "Rider (simulated)" }] : [])]}
+              circles={[{ lat: s.lat, lng: s.lng, radiusM: 150, color: "#33a44c" }]}
+              lines={loc ? [{ from: loc, to: { lat: s.lat, lng: s.lng }, color: decisionColor(decision ?? "AMBER") }] : []} /> : null}
+            {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => place(12)}><Navigation />At door (12 m)</Button>
-              <Button size="sm" variant="outline" onClick={() => place(320)}>Nearby (320 m)</Button>
-              <Button size="sm" variant="outline" onClick={() => place(1800)}>1.8 km away</Button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><Label htmlFor="lat">Latitude</Label><Input id="lat" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="19.11" /></div>
-              <div><Label htmlFor="lng">Longitude</Label><Input id="lng" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="72.86" /></div>
-            </div>
-            {dist !== null && !Number.isNaN(dist) ? <p className="text-xs text-slate-500">Approx. {dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${dist} m`} from destination (simulated)</p> : null}
-          </CardContent></Card>
-
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="size-4" />3. Customer OTP</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex gap-2"><Input aria-label="Customer OTP" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code from customer (leave empty if none)" />
-              <Button variant="outline" onClick={issueOtp}>Send OTP</Button></div>
-            {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}</p> : null}
-            {simulatedOtp ? <p className="text-xs"><Badge tone="amber">Simulated SMS</Badge> Customer&apos;s code: <button className="font-mono font-semibold underline" onClick={() => setOtp(simulatedOtp)}>{simulatedOtp}</button></p> : null}
-          </CardContent></Card>
-
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Camera className="size-4" />4. Delivery photograph</CardTitle></CardHeader>
-          <CardContent className="flex items-center gap-3">
-            {photo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={photo} alt="Delivery evidence preview" className="h-24 w-36 rounded-md border object-cover" />
-            ) : <div className="grid h-24 w-36 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
-            <div className="flex flex-col gap-2">
-              <label className={buttonVariants({ variant: "outline", size: "sm" })}><ImagePlus />Upload photo<input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await downscale(f)); }} /></label>
-              <Button size="sm" variant="ghost" onClick={() => s && setPhoto(samplePhoto(s.awb))}>Use simulated photo</Button>
-              {photo ? <Button size="sm" variant="ghost" onClick={() => setPhoto(null)}>Remove</Button> : null}
+              {[[12, "At the door"], [320, "320 m away"], [1800, "1.8 km away"], [2400, "2.4 km away"]].map(([m, l]) => <Button key={m} size="sm" variant="outline" onClick={() => place(m as number)}>{l}</Button>)}
             </div>
           </CardContent></Card>
 
-        <Button size="lg" className="w-full" disabled={busy || !canSubmit} onClick={submit}>{busy ? <Loader2 className="animate-spin" /> : <Send />}Submit &quot;Delivered&quot; status</Button>
-        {!canSubmit ? <p className="text-xs text-slate-500">Your role cannot submit attempts. Switch to Rider or Administrator in <Link href="/settings" className="underline">Settings</Link>.</p> : null}
-        {err ? <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p> : null}
+        <Card><CardHeader className="pb-2"><CardTitle>Status to save</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Status claim">
+              {(["DELIVERED", "UNDELIVERED"] as Claim[]).map((c) => (
+                <button key={c} role="radio" aria-checked={claim === c} onClick={() => { setClaim(c); setResult(null); }} className={cn("flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium", claim === c ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}>
+                  {c === "DELIVERED" ? <PackageCheck className="size-4" /> : <PackageX className="size-4" />}{c === "DELIVERED" ? "Delivered" : "Undelivered"}
+                </button>
+              ))}
+            </div>
+
+            {claim === "DELIVERED" ? (
+              <div className="space-y-2">
+                <Label htmlFor="otp" className="flex items-center gap-1.5"><KeyRound className="size-3.5" />Customer OTP</Label>
+                <div className="flex gap-2"><Input id="otp" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code (empty if none)" />
+                  <Button variant="outline" disabled={busy === "otp"} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : null}Send OTP</Button></div>
+                {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}{simOtp ? <> Code: <button className="font-mono font-semibold text-blue-700 underline" onClick={() => setOtp(simOtp)}>{simOtp}</button></> : null}</p> : null}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div><Label htmlFor="reason">Reason</Label>
+                  <select id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">{REASONS.map((r) => <option key={r}>{r}</option>)}</select></div>
+                <div className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm"><div className="font-medium">Masked call to customer</div><div className="text-xs text-slate-500">Customer sees the Blue Dart virtual number, never the rider&apos;s phone{voiceLive ? "" : " (simulated call)"}</div></div>
+                    {voiceLive
+                      ? <Button size="sm" disabled={busy === "call"} onClick={() => placeCall()}>{busy === "call" ? <Loader2 className="animate-spin" /> : <PhoneCall />}Call customer</Button>
+                      : <div className="flex flex-wrap gap-1.5">
+                          <Button size="sm" disabled={busy === "call"} onClick={() => placeCall("no_answer")}><PhoneCall />No answer (30 s)</Button>
+                          <Button size="sm" variant="outline" disabled={busy === "call"} onClick={() => placeCall("short_ring")}>Cut after 6 s</Button>
+                          <Button size="sm" variant="outline" disabled={busy === "call"} onClick={() => placeCall("answered")}>Answered</Button>
+                        </div>}
+                  </div>
+                  {call ? <p className="mt-2 text-xs text-slate-700">Call {call.id} via {call.maskedNumber}: <strong>{call.outcome.replace("_", " ")}</strong>{call.ringSeconds ? `, rang ${call.ringSeconds}s` : ""}{call.talkSeconds ? `, talked ${call.talkSeconds}s` : ""} <Badge tone={call.mode === "live" ? "blue" : "slate"}>{call.mode}</Badge></p> : <p className="mt-2 text-xs text-slate-500">No call placed yet.</p>}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-sm font-medium">{claim === "DELIVERED" ? "Proof of delivery" : "Doorstep photo"}</span>
+                {claim === "DELIVERED" ? <div className="flex gap-1">
+                  {(["photo", "signature"] as Proof[]).map((p) => <Button key={p} size="sm" variant={proofType === p ? "default" : "ghost"} onClick={() => { setProofType(p); setProof(null); }}>{p === "photo" ? <Camera /> : <PenLine />}{p === "photo" ? "Photo" : "Signature"}</Button>)}
+                </div> : null}
+              </div>
+              {claim === "DELIVERED" && proofType === "signature" ? <SignaturePad key={id} onChange={setProof} /> : (
+                <div className="flex items-center gap-3">
+                  {proof ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={proof} alt="Proof preview" className="h-20 w-32 rounded-md border object-cover" />
+                  ) : <div className="grid h-20 w-32 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
+                  <div className="flex flex-col gap-1.5">
+                    <label className={buttonVariants({ variant: "outline", size: "sm" })}><Camera />Take or upload<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setProof(await downscale(f)); }} /></label>
+                    <Button size="sm" variant="ghost" onClick={() => s && setProof(samplePhoto(s.awb, claim === "UNDELIVERED"))}>Use sample photo</Button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <Button size="lg" className="w-full" disabled={!!busy || !canSubmit} onClick={submit}>{busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}Mark as {claim === "DELIVERED" ? "Delivered" : "Undelivered"}</Button>
+            {!canSubmit ? <p className="text-xs text-slate-500">Your role cannot submit statuses. Switch to Rider or Administrator in <Link href="/settings" className="underline">Settings</Link>.</p> : null}
+            {err ? <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p> : null}
+          </CardContent></Card>
       </div>
 
       <div>
-        <Card className="sticky top-4"><CardHeader><CardTitle>DoorProof verdict</CardTitle><CardDescription>Scored before the status is saved</CardDescription></CardHeader>
-          <CardContent>
+        <Card className="sticky top-4"><CardHeader><CardTitle>DoorProof verdict</CardTitle><CardDescription>Checked at the door, before the status is saved</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            {s ? <DoorRadar dest={{ lat: s.lat, lng: s.lng }} rider={loc} decision={decision} /> : null}
             {!result ? (
-              <div className="grid min-h-72 place-items-center rounded-lg border border-dashed text-center text-sm text-slate-500"><div><ShieldQuestion className="mx-auto mb-2 size-8 text-slate-300" />Choose a scenario or enter evidence, then submit.<br />The risk score, checks and decision appear here.</div></div>
+              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Pick a scenario, then press <strong>Mark as</strong>. The score, every check and the decision appear here.</p>
             ) : (
               <div className="dp-rise space-y-4">
-                <div className={`flex items-center gap-4 rounded-xl p-4 ${result.risk.decision === "GREEN" ? "bg-emerald-50" : result.risk.decision === "AMBER" ? "bg-amber-50" : "bg-red-50"}`}>
+                <div className={`flex items-center gap-4 rounded-xl p-4 ${toneBg}`}>
                   <ScoreGauge score={result.risk.score} decision={result.risk.decision} />
                   <div>
-                    <div className="flex items-center gap-2"><Icon className={`size-6 ${result.risk.decision === "GREEN" ? "text-emerald-600" : result.risk.decision === "AMBER" ? "text-amber-600" : "text-red-600"}`} /><span className="font-display text-2xl font-semibold">{result.risk.decision}</span></div>
+                    <div className="flex items-center gap-2"><Icon className="size-6" style={{ color: decisionColor(decision) }} /><span className="font-display text-2xl font-semibold">{decision}</span></div>
                     <p className="mt-1 text-sm text-slate-700">{result.risk.nextAction}</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Official status before</div><StatusBadge s={result.statusBefore} /></div>
-                  <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Official status after</div><StatusBadge s={result.statusAfter} />{result.statusAfter === result.statusBefore ? <span className="ml-1 text-xs font-medium text-slate-600">unchanged</span> : null}</div>
+                  <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Tracking status before</div><StatusBadge s={result.statusBefore} /></div>
+                  <div className="rounded-lg border p-2.5"><div className="text-xs text-slate-500">Tracking status after</div><StatusBadge s={result.statusAfter} />{result.statusAfter === result.statusBefore ? <span className="ml-1 text-xs font-medium text-slate-600">unchanged</span> : null}</div>
                 </div>
-                <div><div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Verification checks</div><ChecksList checks={result.risk.checks} /></div>
-                <div><div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Reasons</div><ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">{result.risk.reasons.map((r) => <li key={r}>{r}</li>)}</ul></div>
-                <div className="rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-300">
-                  <div className="mb-1 font-sans text-xs font-medium text-white">TrustTrace event #{result.event.seq}</div>
-                  <div className="break-all">prev {result.event.prevHash}</div>
+                <ChecksList checks={result.risk.checks} />
+                <div className="rounded-lg bg-blue-950 p-3 font-mono text-[11px] text-blue-100">
+                  <div className="mb-1 font-sans text-xs font-medium text-white">TrustTrace record #{result.event.seq}</div>
+                  <div className="break-all opacity-70">prev {result.event.prevHash}</div>
                   <div className="break-all text-emerald-300">hash {result.event.hash}</div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {result.investigationId ? <Link href={`/investigations/${result.investigationId}`} className={buttonVariants({ variant: "red" })}>Open investigation <ArrowRight /></Link> : null}
-                  {result.risk.decision === "AMBER" ? <Link href="/verification" className={buttonVariants({ variant: "amber" })}>Customer confirmation <ArrowRight /></Link> : null}
-                  <Link href={`/trusttrace?shipment=${s?.id ?? ""}`} className={buttonVariants({ variant: "outline" })}>View in TrustTrace</Link>
+                  {result.investigationId ? <Link href={`/investigations/${result.investigationId}`} className={buttonVariants({ variant: "red" })}>Open exception <ArrowRight /></Link> : null}
+                  {decision === "AMBER" ? <Link href="/investigations#awaiting" className={buttonVariants({ variant: "amber" })}>Awaiting customer reply <ArrowRight /></Link> : null}
+                  <Link href={`/shipments/${s?.id ?? ""}`} className={buttonVariants({ variant: "outline" })}>Shipment record</Link>
                 </div>
-                <DecisionBadge d={result.risk.decision} />
               </div>
             )}
           </CardContent></Card>
       </div>
     </div>
   );
-}
-
-function haversine(a: number, b: number, c: number, d: number) {
-  const R = 6371000, r = (x: number) => (x * Math.PI) / 180;
-  const h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
 }

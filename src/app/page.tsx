@@ -7,6 +7,9 @@ import { RiskDonut, ActivityChart, RiderChart } from "@/components/charts";
 import { DecisionBadge } from "@/components/status";
 import { buttonVariants } from "@/components/ui/button";
 import { fmtDist, fmtTime } from "@/lib/utils";
+import { ComplaintShield } from "@/components/complaint-shield";
+import { NetworkMap } from "@/components/network-map";
+import { HUBS } from "@/lib/db/seed";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +32,27 @@ export default async function Overview() {
   const attemptById = new Map(d.attempts.map((a) => [a.id, a]));
   const riderName = new Map(d.riders.map((r) => [r.id, r.name]));
 
+  const denied = d.verifications.filter((v) => v.customerConfirmation === "DENIED").length;
+  const stopped = by("RED") + denied;
+  const autoPct = d.verifications.length ? Math.round((by("GREEN") / d.verifications.length) * 100) : 0;
+  const decisionByAttempt = new Map(d.verifications.map((v) => [v.attemptId, v.decision]));
+  const mapAttempts = d.attempts.map((a) => ({ lat: a.lat, lng: a.lng, decision: decisionByAttempt.get(a.id) ?? "", shipmentId: a.shipmentId }));
+  const hubs = HUBS.map((h) => ({ ...h, open: d.investigations.filter((i) => (i.status === "OPEN" || i.status === "REVERIFY_REQUESTED") && d.shipments.find((s) => s.id === i.shipmentId)?.hub === h.name).length }));
+  const undelivered = d.attempts.filter((a) => a.claimedStatus === "UNDELIVERED").length;
+
   const kpis = [
     { label: "Total shipments", value: d.shipments.length, icon: Package, tone: "text-slate-700 bg-slate-100" },
-    { label: "Verified deliveries", value: verifiedDelivered, icon: ShieldCheck, tone: "text-emerald-700 bg-emerald-50" },
-    { label: "Suspicious attempts", value: by("RED"), icon: ShieldAlert, tone: "text-red-700 bg-red-50" },
-    { label: "Pending investigations", value: pending, icon: Siren, tone: "text-amber-700 bg-amber-50" },
-    { label: "Verification rate", value: `${rate}%`, icon: Gauge, tone: "text-blue-700 bg-blue-50", hint: "verified of attempted shipments" },
+    { label: "Verified Delivered", value: verifiedDelivered, icon: ShieldCheck, tone: "text-emerald-700 bg-emerald-50" },
+    { label: "Undelivered claims checked", value: undelivered, icon: ShieldAlert, tone: "text-blue-700 bg-blue-50", hint: "masked-call validated" },
+    { label: "Open exceptions", value: pending, icon: Siren, tone: "text-amber-700 bg-amber-50" },
+    { label: "Delivered rate", value: `${rate}%`, icon: Gauge, tone: "text-emerald-700 bg-emerald-50", hint: "verified Delivered of attempted" },
   ];
 
   return (
     <div className="dp-rise space-y-6">
-      <PageHeader title="Operations Control Tower" subtitle="Every delivery status gets checked at the door, before it's saved. Live figures from the DoorProof database."
-        actions={<div className="flex gap-2"><Link href="/shipments" className={buttonVariants({ variant: "outline" })}>All shipments</Link><Link href="/rider" className={buttonVariants()}>Simulate a delivery <ArrowRight /></Link></div>} />
+      <PageHeader title="Operations Control Tower" subtitle="Every delivery status gets checked at the door, before it's saved."
+        actions={<div className="flex gap-2"><Link href="/shipments" className={buttonVariants({ variant: "outline" })}>All shipments</Link><Link href="/rider" className={buttonVariants()}>Open Rider App <ArrowRight /></Link></div>} />
+      <ComplaintShield stopped={stopped} autoVerifiedPct={autoPct} total={d.verifications.length} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {kpis.map((k) => (
           <Card key={k.label}><CardContent className="flex items-start justify-between p-5">
@@ -49,23 +61,25 @@ export default async function Overview() {
           </CardContent></Card>
         ))}
       </div>
+      <Card><CardHeader><CardTitle>Network map</CardTitle><CardDescription>Hubs (navy) and where each status was captured, coloured by decision. Rider locations are simulated. Click a dot to open the shipment.</CardDescription></CardHeader>
+        <CardContent><NetworkMap hubs={hubs} attempts={mapAttempts} /></CardContent></Card>
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card><CardHeader><CardTitle>Fraud risk distribution</CardTitle><CardDescription>Decisions on all delivery attempts</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle>Decision mix</CardTitle><CardDescription>Decisions on all delivery attempts</CardDescription></CardHeader>
           <CardContent>
             <RiskDonut data={[{ name: "GREEN", value: by("GREEN") }, { name: "AMBER", value: by("AMBER") }, { name: "RED", value: by("RED") }]} />
             <div className="mt-2 flex justify-center gap-4 text-xs text-slate-600">
               <span>GREEN {by("GREEN")}</span><span>AMBER {by("AMBER")}</span><span>RED {by("RED")}</span>
             </div>
           </CardContent></Card>
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Shipment activity timeline</CardTitle><CardDescription>Verification decisions per day, last 7 days (IST)</CardDescription></CardHeader>
+        <Card className="lg:col-span-2"><CardHeader><CardTitle>Statuses checked per day</CardTitle><CardDescription>Verification decisions per day, last 7 days (IST)</CardDescription></CardHeader>
           <CardContent><ActivityChart data={days} /></CardContent></Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2"><CardHeader><CardTitle>Rider performance</CardTitle><CardDescription>Verification outcomes by rider</CardDescription></CardHeader>
           <CardContent><RiderChart data={riderStats} /></CardContent></Card>
-        <Card><CardHeader><CardTitle>Recent fraud alerts</CardTitle><CardDescription>Latest RED decisions</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle>Latest held statuses</CardTitle><CardDescription>Most recent RED decisions</CardDescription></CardHeader>
           <CardContent className="space-y-2">
-            {alerts.length === 0 ? <p className="text-sm text-slate-500">No suspicious attempts yet.</p> : alerts.map((a) => {
+            {alerts.length === 0 ? <p className="text-sm text-slate-500">No statuses held yet.</p> : alerts.map((a) => {
               const at = attemptById.get(a.attemptId);
               return (
                 <Link key={a.id} href={`/shipments/${a.shipmentId}`} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm hover:bg-slate-50">
