@@ -1,3 +1,4 @@
+import type React from "react";
 import { CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 import type { Check } from "@/lib/risk";
 export function ChecksList({ checks }: { checks: Check[] }) {
@@ -29,20 +30,28 @@ const PILLAR_DEFS = [
   { label: "Customer confirmation", keys: ["otp", "call"] },
   { label: "Delivery evidence", keys: ["pod", "reason"] },
 ];
-/** Zero-trust gateway summary: each pillar is only as strong as its weakest check. */
-export function GatewayPillars({ checks }: { checks: Check[] }) {
+/**
+ * Zero-trust gateway summary: each pillar is only as strong as its weakest check.
+ * `details` (one per pillar, in order) adds the evidence behind it, such as the distance or the proof images.
+ */
+export function GatewayPillars({ checks, details }: { checks: Check[]; details?: (React.ReactNode | null)[] }) {
   const rank = { pass: 0, warn: 1, fail: 2 } as const;
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Zero-trust gateway">
-      {PILLAR_DEFS.map((p) => {
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="Zero-trust gateway">
+      {PILLAR_DEFS.map((p, idx) => {
         const own = checks.filter((c) => p.keys.includes(c.key));
         const worst = own.reduce<Check["status"] | null>((w, c) => (w === null || rank[c.status] > rank[w] ? c.status : w), null);
-        const tone = worst === "pass" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : worst === "warn" ? "border-amber-200 bg-amber-50 text-amber-800" : worst === "fail" ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-slate-50 text-slate-500";
+        const tone = worst === "pass" ? "border-emerald-200 bg-emerald-50/60" : worst === "warn" ? "border-amber-200 bg-amber-50/60" : worst === "fail" ? "border-red-200 bg-red-50/60" : "border-slate-200 bg-slate-50";
+        const ink = worst === "pass" ? "text-emerald-700" : worst === "warn" ? "text-amber-700" : worst === "fail" ? "text-red-700" : "text-slate-500";
         const Icon = worst === "pass" ? CheckCircle2 : worst === "warn" ? AlertTriangle : XCircle;
+        const detail = details?.[idx];
         return (
-          <div key={p.label} className={`rounded-lg border px-2.5 py-2 text-xs ${tone}`} title={own.map((c) => c.detail).join("\n")}>
-            <div className="flex items-center gap-1.5 font-medium"><Icon className="size-3.5 shrink-0" />{p.label}</div>
-            <div className="mt-0.5 opacity-80">{worst === null ? "not recorded" : worst === "pass" ? "verified" : worst === "warn" ? "needs confirmation" : "failed"}</div>
+          <div key={p.label} className={`flex flex-col rounded-lg border p-3 ${tone}`} title={own.map((c) => c.detail).join("\n")}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-medium uppercase tracking-wide text-slate-500">{p.label}</span>
+              <span className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/80 px-2 py-0.5 text-xs font-medium ${ink}`}><Icon className="size-3.5" />{worst === null ? "Not recorded" : worst === "pass" ? "Verified" : worst === "warn" ? "Needs a check" : "Failed"}</span>
+            </div>
+            {detail ? <div className="mt-1.5 text-sm font-semibold text-slate-900">{detail}</div> : null}
           </div>
         );
       })}
