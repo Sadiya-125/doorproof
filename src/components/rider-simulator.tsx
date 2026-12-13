@@ -222,7 +222,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
               <div className="space-y-2">
                 <Label htmlFor="otp" className="flex items-center gap-1.5"><KeyRound className="size-3.5" />Customer OTP</Label>
                 <div className="flex gap-2"><Input id="otp" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code (empty if none)" />
-                  <Button variant="outline" disabled={busy === "otp" || dist === null || dist > GEOFENCE_M} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : <Lock />}Send OTP</Button></div>
+                  <Button variant="outline" disabled={busy === "otp" || dist === null || dist > GEOFENCE_M} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : dist === null || dist > GEOFENCE_M ? <Lock /> : <Send />}Send OTP</Button></div>
                 <p className="text-xs text-slate-500">Sent to the customer&apos;s WhatsApp only from inside the geofence. Valid for 10 minutes.</p>
                 {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}{simOtp ? <> Code: <button className="font-mono font-semibold text-blue-700 underline" onClick={() => setOtp(simOtp)}>{simOtp}</button></> : null}</p> : null}
               </div>
@@ -235,7 +235,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
                     <div className="text-sm"><div className="font-medium">Tell the customer you are at the door</div><div className="text-xs text-slate-500">Sends a WhatsApp from Blue Dart. Wait about a minute for a reply before marking Undelivered.</div></div>
                     <Button size="sm" disabled={busy === "call"} onClick={() => placeCall()}>{busy === "call" ? <Loader2 className="animate-spin" /> : <MessageCircle />}{call ? "Send again" : "Send doorstep WhatsApp"}</Button>
                   </div>
-                  {call ? <DoorstepStatus call={call} onUpdate={setCall} /> : <p className="mt-2 text-xs text-slate-500">Not sent yet. An Undelivered status without it is held.</p>}
+                  {call ? <DoorstepStatus call={call} onUpdate={setCall} /> : null}
                 </div>
               </div>
             )}
@@ -243,16 +243,18 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
             <div className="space-y-3">
               <div>
                 <span className="mb-1.5 block text-sm font-medium">{claim === "DELIVERED" ? "Photo of the handover" : "Doorstep photo"}</span>
-                <div className="flex items-center gap-3">
-                  {photo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photo} alt="Proof preview" className="h-20 w-32 rounded-md border object-cover" />
-                  ) : <div className="grid h-20 w-32 place-items-center rounded-md border border-dashed text-xs text-slate-400">No photo</div>}
-                  <div className="flex flex-col gap-1.5">
-                    <label className={buttonVariants({ variant: "outline", size: "sm" })}><Camera />Take or upload<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await downscale(f)); }} /></label>
-                    {photo ? <Button size="sm" variant="ghost" onClick={() => setPhoto(null)}>Remove</Button> : null}
+                {photo ? (
+                  <div className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photo} alt="Proof preview" className="h-40 w-full rounded-md border object-cover" />
+                    <Button size="sm" variant="outline" className="absolute right-2 top-2 bg-white/90" onClick={() => setPhoto(null)}>Remove</Button>
                   </div>
-                </div>
+                ) : (
+                  <label className="flex h-28 w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-slate-300 bg-white text-sm text-slate-600 transition-colors hover:border-blue-400 hover:bg-blue-50/40">
+                    <Camera className="size-5 text-slate-400" />Take or upload a photo
+                    <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await downscale(f)); }} />
+                  </label>
+                )}
               </div>
               {claim === "DELIVERED" ? <div><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><PenLine className="size-3.5" />Customer signature</span><SignaturePad key={id} onChange={setSignature} /></div> : null}
             </div>
