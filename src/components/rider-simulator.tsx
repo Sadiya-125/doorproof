@@ -205,7 +205,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
             {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy === "gps"} onClick={useDeviceGps}>{busy === "gps" ? <Loader2 className="animate-spin" /> : <LocateFixed />}Use my GPS</Button>
-              {[[12, "At the door"], [320, "320 m away"], [1800, "1.8 km away"], [2400, "2.4 km away"]].map(([m, l]) => <Button key={m} size="sm" variant="outline" onClick={() => place(m as number)}>{l}</Button>)}
+              {[[12, "At the door"]].map(([m, l]) => <Button key={m} size="sm" variant="outline" onClick={() => place(m as number)}>{l}</Button>)}
             </div>
           </CardContent></Card>
 
