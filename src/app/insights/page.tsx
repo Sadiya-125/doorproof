@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { loadCore } from "@/lib/data";
+import { requirePage } from "@/lib/auth";
 import { riderRisk, relationships } from "@/lib/predictive";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +9,7 @@ import { ScoreBars } from "@/components/charts";
 export const dynamic = "force-dynamic";
 
 export default async function Insights() {
+  await requirePage("/insights");
   const d = await loadCore();
   const risks = riderRisk(d);
   const rel = relationships(d);

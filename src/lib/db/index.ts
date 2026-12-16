@@ -11,7 +11,7 @@ export const dbMode: "neon" | "embedded" = process.env.DATABASE_URL ? "neon" : "
 const SEED_VERSION = "2026-12-13.4";
 // Signed-in accounts (users) survive a reseed; only the placeholder accounts from older datasets are removed.
 const CLEAR_ALL = [
-  `TRUNCATE call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders RESTART IDENTITY CASCADE`,
+  `TRUNCATE customer_locations, call_logs, communication_logs, audit_events, investigations, verification_results, delivery_attempts, shipments, customers, riders RESTART IDENTITY CASCADE`,
   `DELETE FROM users WHERE email LIKE '%@doorproof.local'`,
 ];
 async function clearAll(db: DB) { for (const q of CLEAR_ALL) await db.execute(sql.raw(q)); }
@@ -31,7 +31,7 @@ async function create(): Promise<DB> {
     db = drizzle(new PGlite(), { schema }) as unknown as DB;
   }
   // Skip the idempotent DDL when the latest schema is already in place (saves round trips on Neon cold starts).
-  const probe = await db.execute(sql.raw(`select exists(select 1 from information_schema.columns where table_name = 'shipments' and column_name = 'otp_issue_distance_m') as ready`));
+  const probe = await db.execute(sql.raw(`select exists(select 1 from information_schema.columns where table_name = 'delivery_attempts' and column_name = 'customer_location_source') as ready`));
   const rows = (probe as unknown as { rows?: { ready: boolean }[] }).rows ?? (probe as unknown as { ready: boolean }[]);
   if (!rows[0]?.ready) for (const stmt of DDL) await db.execute(sql.raw(stmt));
   // Dataset version: bump SEED_VERSION when the reference dataset changes, and every instance reseeds once.

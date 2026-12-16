@@ -3,7 +3,7 @@
  * Run with the owner connection string:  DATABASE_URL=... npm run db:assistant-roles
  *
  * The limits live in Postgres, so they hold whatever the language model writes:
- *  - assistant_reader: SELECT only. No OTPs, no raw photos or signatures, no account emails.
+ *  - assistant_reader: SELECT only. No OTPs, no raw photos or signatures, no account emails, no customer live locations.
  *  - assistant_writer: the above, plus changes to master data and shipment assignment, and its own new tables or views.
  *    It cannot touch official status, verification results, evidence, cases, message logs or the TrustTrace ledger.
  */
@@ -14,7 +14,7 @@ const READ: Record<string, string> = {
   riders: "*", customers: "*", investigations: "*", verification_results: "*", audit_events: "*", communication_logs: "*", call_logs: "*",
   users: "id, name, role, created_at",
   shipments: "id, awb, customer_id, rider_id, hub, description, value_inr, status, verification_state, otp_issued_at, otp_issue_distance_m, created_at, updated_at",
-  delivery_attempts: "id, shipment_id, rider_id, lat, lng, location_source, gps_accuracy_m, gps_fix_at, distance_m, otp_provided, otp_valid, photo_ref, signature_ref, submitted_by, claimed_status, undelivered_reason, proof_type, call_id, event_hash, created_at",
+  delivery_attempts: "id, shipment_id, rider_id, lat, lng, location_source, gps_accuracy_m, gps_fix_at, distance_m, customer_distance_m, customer_location_source, otp_provided, otp_valid, photo_ref, signature_ref, submitted_by, claimed_status, undelivered_reason, proof_type, call_id, event_hash, created_at",
 };
 
 async function main() {

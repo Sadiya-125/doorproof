@@ -64,7 +64,13 @@ export const deliveryAttempts = pgTable("delivery_attempts", {
   locationSource: text("location_source").notNull(), // simulated | device
   gpsAccuracyM: integer("gps_accuracy_m"),
   gpsFixAt: timestamp("gps_fix_at", { withTimezone: true }),
+  /** From the delivery address. */
   distanceM: integer("distance_m").notNull(),
+  // Where the customer was, when they had shared a usable location. Null when the address was the only target.
+  customerLat: doublePrecision("customer_lat"),
+  customerLng: doublePrecision("customer_lng"),
+  customerDistanceM: integer("customer_distance_m"),
+  customerLocationSource: text("customer_location_source"), // device | whatsapp | simulated
   otpProvided: boolean("otp_provided").notNull(),
   otpValid: boolean("otp_valid").notNull(),
   photoRef: text("photo_ref"),
@@ -105,6 +111,18 @@ export const investigations = pgTable("investigations", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("inv_status_idx").on(t.status), index("inv_shipment_idx").on(t.shipmentId)]);
+
+// The customer's current position for one shipment, so a rider can meet them away from home.
+// One row per shipment: a new position replaces the last, and no trail is kept.
+export const customerLocations = pgTable("customer_locations", {
+  shipmentId: text("shipment_id").primaryKey().references(() => shipments.id),
+  requestedAt: timestamp("requested_at", { withTimezone: true }),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  accuracyM: integer("accuracy_m"),
+  source: text("source"), // device | whatsapp | simulated
+  sharedAt: timestamp("shared_at", { withTimezone: true }),
+});
 
 // TrustTrace: append-only, SHA-256 hash-chained evidence ledger.
 export const auditEvents = pgTable("audit_events", {
