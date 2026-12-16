@@ -33,7 +33,35 @@ The scoring is a transparent weighted rule model (`src/lib/risk.ts`). It is not 
 - **Exceptions** (`/investigations`): held statuses for a supervisor and checks awaiting a customer reply, in one place. Refreshes itself so WhatsApp replies appear live.
 - **TrustTrace** (`/trusttrace`): SHA-256 hash-chained ledger of every status, call, reply and decision, with an integrity check.
 - **Insights** (`/insights`): rider risk factors (including Undelivered without a call) and rider-customer pairs worth a look.
+- **Assistant** (the "Ask DoorProof" button on every page): chat and voice over the same tools. See below.
+- **Customer check** (`/confirm/<signed token>`): the page a customer opens from the WhatsApp question to answer by voice or with one tap.
 - **Settings** (`/settings`): integration status, access role when Clerk is not configured, dataset reset.
+
+## Assistant: chat, Neon MCP and voice
+
+One set of tools (`src/lib/assistant/tools.ts`) serves both chat and voice, with the same roles and rules.
+
+| Who | What they use it for |
+| --- | --- |
+| Supervisor | "What needs my attention?", a spoken or written case brief, approve, reject or reverify a case, record a customer's answer |
+| Administrator | The above, plus any question in SQL, schema and database diagnostics, and data changes through Neon MCP |
+| Rider | Open deliveries, what proof a status needs, sending the doorstep WhatsApp, hands-free |
+| Customer | Answers an AMBER check by voice in English or Hindi. A "no" opens a case, exactly like a WhatsApp NO |
+
+**How it stays trustworthy.** An assistant that could edit a status would defeat the product, so the limits are in Postgres and on the server, not in the prompt:
+
+- SQL runs through Neon's hosted MCP server as one of two restricted roles (`scripts/assistant-roles.ts`). `assistant_reader` is read-only and cannot read OTPs, raw photos, signatures or account emails. `assistant_writer` can change riders, customers and shipment details, and create its own tables or views. It has no permission to change a shipment's status, verification results, evidence, cases, messages or the ledger.
+- Every change shows the exact action (and SQL) with Confirm and Cancel. Chat confirmations are signed by the server, so an edited or forged one is refused. Voice can only prepare a change; the signed-in user confirms it on screen.
+- Database changes need an account with `publicMetadata.role` set to `admin`, or one listed in `ASSISTANT_DB_ADMINS`. An account that is admin only by default can read but not write.
+- Each database change is written to TrustTrace as `ASSISTANT_DB_CHANGE` with its SQL and the person who confirmed it.
+- Vapi calls our tool webhook with a short-lived signed token that fixes the user and role for that call. Customer links are signed, last 48 hours, and can do one thing: answer that check. The staff message log hides them.
+
+**Setup**
+
+1. Chat: set `GEMINI_API_KEY` (Google AI Studio). `ASSISTANT_MODEL` is optional.
+2. Neon MCP: create a project-scoped API key, set `NEON_API_KEY` and `NEON_PROJECT_ID`, then run `DATABASE_URL=<owner url> npm run db:assistant-roles` once. `NEON_BRANCH_ID` optionally points the assistant at another branch; it must match the branch in `DATABASE_URL`.
+3. Voice: set `NEXT_PUBLIC_VAPI_WEB_TOKEN` (the Vapi public key). The Vapi account needs credit. Vapi calls back to the site, so voice works on a public URL and not on localhost.
+4. Both: set `ASSISTANT_SECRET` to a random value, for example from `openssl rand -hex 32`.
 
 ## Running locally
 
@@ -64,6 +92,7 @@ Blue Dart blue `#065DAC` and green `#33A44C` (from public logo colour references
 
 ## Honesty notes
 
+- The assistant is Google Gemini (chat) and a Vapi-hosted OpenAI model (voice). Neither scores deliveries: GREEN, AMBER and RED still come only from the rule engine. Conversations, including the records they quote, are sent to those providers.
 - Seeded people, phones and addresses are synthetic. Seeded rider locations and the "At the door (simulated)" position are labelled simulated; "Use my GPS" records the device location and is labelled Device GPS. Seeded proofs are stored as SHA-256 fingerprints only.
 - With `TWILIO_TEST_RECIPIENT` set, every WhatsApp message for a seeded customer (OTP, confirmation question, notices) goes to that number, and replies from it answer the latest pending check.
 - Without Clerk keys there is no sign-in; the role switcher is not authentication.

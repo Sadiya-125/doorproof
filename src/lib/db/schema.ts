@@ -38,10 +38,11 @@ export const shipments = pgTable("shipments", {
   description: text("description").notNull(),
   valueInr: integer("value_inr").notNull(),
   // Official tracking status. Only verified evidence or a supervisor may change it.
-  status: text("status").notNull(), // OUT_FOR_DELIVERY | DELIVERED | RETURNED
+  status: text("status").notNull().default("OUT_FOR_DELIVERY"), // OUT_FOR_DELIVERY | DELIVERED | RETURNED
   // DoorProof verification overlay. Never overwrites status on its own.
   verificationState: text("verification_state").notNull().default("NONE"), // NONE | VERIFIED | AWAITING_CONFIRMATION | HELD_FOR_INVESTIGATION | REVERIFY_REQUIRED | CLAIM_REJECTED
-  otp: text("otp").notNull(),
+  // Empty until a code is issued at the doorstep; an empty code never verifies.
+  otp: text("otp").notNull().default(""),
   // Geo-locked OTP: when and how far from the address the current code was issued (null until one is issued in the geofence).
   otpIssuedAt: timestamp("otp_issued_at", { withTimezone: true }),
   otpIssueDistanceM: integer("otp_issue_distance_m"),

@@ -3,7 +3,8 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 const clerkOn = !!(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY);
 // Twilio webhooks authenticate with X-Twilio-Signature instead of a user session.
-const isPublic = createRouteMatcher(["/api/twilio/(.*)", "/sign-in(.*)"]);
+// Vapi tool calls and customer confirmation links carry their own signed token.
+const isPublic = createRouteMatcher(["/api/twilio/(.*)", "/sign-in(.*)", "/api/assistant/voice/tools", "/confirm/(.*)", "/api/confirm/(.*)"]);
 const clerk = clerkMiddleware(async (auth, req) => { if (isPublic(req)) return;
   // Pages send signed-out visitors to the sign-in screen; API routes just refuse.
   if (req.nextUrl.pathname.startsWith("/api/")) await auth.protect();

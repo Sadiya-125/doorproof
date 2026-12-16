@@ -8,8 +8,8 @@ const whatsappFrom = () => e164(process.env.TWILIO_WHATSAPP_NUMBER || process.en
 export const twilioMode: "live" | "simulated" =
   process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && whatsappFrom() ? "live" : "simulated";
 
-/** Public origin of the current request, for Twilio callbacks. Null outside a request (seeding). */
-async function requestBase(): Promise<string | null> {
+/** Public origin of the current request, for callbacks and customer links. Null on localhost and outside a request (seeding). */
+export async function requestOrigin(): Promise<string | null> {
   try {
     const { headers } = await import("next/headers");
     const h = await headers();
@@ -44,7 +44,7 @@ export async function sendMessage(db: DB, m: { shipmentId: string | null; channe
     try {
       const from = whatsappFrom()!;
       const to = testRecipient() ?? e164(m.to)!;
-      const base = await requestBase();
+      const base = await requestOrigin();
       const r = await twilioPost("Messages.json", {
         To: m.channel === "whatsapp" ? `whatsapp:${to}` : to,
         From: m.channel === "whatsapp" ? `whatsapp:${from}` : from,

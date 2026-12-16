@@ -6,7 +6,8 @@ import { newId, istHour } from "./ids";
 import { assessRisk, GEOFENCE_M, GPS_MAX_AGE_SEC, type CallEvidence, type ClaimType, type RiskResult } from "./risk";
 import { randomInt } from "node:crypto";
 import { appendEvent } from "./ledger";
-import { sendMessage } from "./comm";
+import { requestOrigin, sendMessage } from "./comm";
+import { confirmLink } from "./assistant/confirm-link";
 
 export interface AttemptInput {
   shipmentId: string;
@@ -94,7 +95,10 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
     if (claimType === "UNDELIVERED") await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: input.forceSimulatedComms, body: `Blue Dart: We tried to deliver ${s.awb} today but could not reach you (${input.undeliveredReason ?? "not available"}). We will attempt again on the next working day.` });
   } else if (risk.decision === "AMBER") {
     verificationState = "AWAITING_CONFIRMATION";
-    await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: input.forceSimulatedComms, body: customerPrompt(s.awb, claimType) });
+    const link = input.forceSimulatedComms ? null : confirmLink(verificationId, await requestOrigin());
+    const prompt = customerPrompt(s.awb, claimType);
+    // The link lets whoever holds it answer as the customer, so the staff-visible log keeps it out.
+    await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: input.forceSimulatedComms, body: link ? `${prompt} Prefer to speak? Answer by voice in English or Hindi: ${link}` : prompt, ...(link ? { logBody: `${prompt} Prefer to speak? Answer by voice in English or Hindi: [private link]` } : {}) });
   } else {
     verificationState = "HELD_FOR_INVESTIGATION";
     investigationId = newId("inv");
@@ -178,7 +182,7 @@ export async function actOnInvestigation(db: DB, id: string, action: SupervisorA
   return { status, verificationState: vstate, investigationStatus: invStatus };
 }
 
-export async function recordCustomerResponse(db: DB, verificationId: string, response: "CONFIRMED" | "DENIED", actor: string, channel: "whatsapp" | "staff" = "whatsapp") {
+export async function recordCustomerResponse(db: DB, verificationId: string, response: "CONFIRMED" | "DENIED", actor: string, channel: "whatsapp" | "staff" | "voice" | "link" = "whatsapp") {
   const [v] = await db.select().from(verificationResults).where(eq(verificationResults.id, verificationId)).limit(1);
   if (!v) throw new Error("Verification not found");
   if (v.customerConfirmation !== "PENDING") throw new Error("No pending confirmation");
@@ -192,7 +196,7 @@ export async function recordCustomerResponse(db: DB, verificationId: string, res
   else {
     vstate = "HELD_FOR_INVESTIGATION";
     investigationId = newId("inv");
-    await db.insert(investigations).values({ id: investigationId, shipmentId: s.id, attemptId: v.attemptId, verificationId, status: "OPEN", riskScore: Math.max(v.riskScore, 70), resolution: claimed === "DELIVERED" ? "Customer denied receipt via WhatsApp" : "Customer says they were available: Undelivered claim disputed via WhatsApp", createdAt: now, updatedAt: now });
+    await db.insert(investigations).values({ id: investigationId, shipmentId: s.id, attemptId: v.attemptId, verificationId, status: "OPEN", riskScore: Math.max(v.riskScore, 70), resolution: `${claimed === "DELIVERED" ? "Customer denied receipt" : "Customer says they were available: Undelivered claim disputed"} ${{ whatsapp: "via WhatsApp", staff: "to staff", voice: "to the voice assistant", link: "through the confirmation link" }[channel]}`, createdAt: now, updatedAt: now });
     await db.update(customers).set({ disputes: sql`${customers.disputes} + 1` }).where(eq(customers.id, s.customerId));
   }
   await db.update(shipments).set({ status, verificationState: vstate, updatedAt: now }).where(eq(shipments.id, s.id));

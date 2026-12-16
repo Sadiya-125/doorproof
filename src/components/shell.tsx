@@ -7,6 +7,9 @@ import { getDb } from "@/lib/db";
 import { investigations, verificationResults } from "@/lib/db/schema";
 import { count, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
+import { AssistantDock } from "./assistant/dock";
+import { chatEnabled } from "@/lib/assistant/model";
+import { voiceEnabled } from "@/lib/assistant/voice";
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -47,8 +50,9 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="md:hidden"><Nav mobile openExceptions={openExceptions} /></div>
-        <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
+        <main className="flex-1 px-4 pb-24 pt-6 md:px-8">{children}</main>
       </div>
+      {session ? <AssistantDock role={session.role} chatReady={chatEnabled()} voiceReady={voiceEnabled()} /> : null}
     </div>
   );
 }
