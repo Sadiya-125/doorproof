@@ -3,7 +3,8 @@ import type { DB } from "./db";
 import { callLogs, customers, deliveryAttempts, investigations, riders, shipments, verificationResults } from "./db/schema";
 import { haversineM } from "./geo";
 import { newId, istHour } from "./ids";
-import { assessRisk, GEOFENCE_M, GPS_MAX_AGE_SEC, type CallEvidence, type ClaimType, type RiskResult } from "./risk";
+import { clearLocation, usableLocation } from "./customer-location";
+import { assessRisk, fmtMetres, GEOFENCE_M, GPS_MAX_AGE_SEC, matchGeofence, type CallEvidence, type ClaimType, type RiskResult } from "./risk";
 import { randomInt } from "node:crypto";
 import { appendEvent } from "./ledger";
 import { requestOrigin, sendMessage } from "./comm";
@@ -48,6 +49,10 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const [rider] = await db.select({ name: riders.name }).from(riders).where(eq(riders.id, s.riderId)).limit(1);
 
   const distanceM = haversineM(input.lat, input.lng, c.lat, c.lng);
+  // The customer may be away from home: their own shared position is the second place this can happen.
+  const spot = await usableLocation(db, s.id, source, at);
+  const customerDistanceM = spot ? haversineM(input.lat, input.lng, spot.lat, spot.lng) : null;
+  const fence = matchGeofence(distanceM, customerDistanceM);
   const otpProvided = claimType === "DELIVERED" && !!input.otp && input.otp.trim().length > 0;
   const otpValid = otpProvided && input.otp!.trim() === s.otp;
   const otpAgeSec = s.otpIssuedAt ? Math.round((at.getTime() - new Date(s.otpIssuedAt).getTime()) / 1000) : null;
@@ -67,7 +72,7 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const secondsSince = lastByRider ? Math.round((at.getTime() - new Date(lastByRider.createdAt).getTime()) / 1000) : null;
   const risk: RiskResult = assessRisk({
     claimType, submittedBy: input.actorLabel ?? null, assignedRider: `${rider?.name ?? s.riderId} (${s.riderId})`,
-    distanceM, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAgeSec,
+    distanceM, customer: spot ? { distanceM: customerDistanceM!, source: spot.source, accuracyM: spot.accuracyM, ageSec: spot.ageSec } : null, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAgeSec,
     otpProvided, otpValid, otpAgeSec: otpAgeSec !== null && otpAgeSec >= 0 ? otpAgeSec : null,
     hasPhoto, hasSignature, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null,
     call: claimType === "UNDELIVERED" ? call : null,
@@ -79,7 +84,7 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   const attemptId = newId("att");
   const photoRef = hasPhoto ? `sha256:${input.photoHash ?? "unhashed"}` : null;
   const signatureRef = hasSignature ? `sha256:${input.signatureHash ?? "unhashed"}` : null;
-  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAt: fixAt, distanceM, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, signatureRef, signatureData: hasSignature ? input.signatureData ?? null : null, submittedBy: input.actor, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
+  await db.insert(deliveryAttempts).values({ id: attemptId, shipmentId: s.id, riderId: s.riderId, lat: input.lat, lng: input.lng, locationSource: source, gpsAccuracyM: source === "device" ? input.accuracyM ?? null : null, gpsFixAt: fixAt, distanceM, customerLat: spot?.lat ?? null, customerLng: spot?.lng ?? null, customerDistanceM, customerLocationSource: spot?.source ?? null, otpProvided, otpValid, photoRef, photoData: input.photoData ?? null, signatureRef, signatureData: hasSignature ? input.signatureData ?? null : null, submittedBy: input.actor, claimedStatus: claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null, proofType, callId: claimType === "UNDELIVERED" && call ? lastCall!.id : null, createdAt: at });
 
   const verificationId = newId("ver");
   await db.insert(verificationResults).values({ id: verificationId, attemptId, shipmentId: s.id, riskScore: risk.score, decision: risk.decision, checks: risk.checks, reasons: risk.reasons, nextAction: risk.nextAction, customerConfirmation: risk.decision === "AMBER" ? "PENDING" : "NOT_REQUIRED", createdAt: at });
@@ -106,6 +111,7 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   }
   // A used OTP cannot be replayed on a later attempt.
   await db.update(shipments).set({ status: statusAfter, verificationState, updatedAt: at, ...(otpProvided ? { otpIssuedAt: null } : {}) }).where(eq(shipments.id, s.id));
+  if (statusAfter !== "OUT_FOR_DELIVERY") await clearLocation(db, s.id);
 
   const ev = await appendEvent(db, {
     eventType: "DELIVERY_ATTEMPT", shipmentId: s.id, actor: input.actor, at,
@@ -113,7 +119,8 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
       attemptId, riderId: s.riderId,
       claimType, undeliveredReason: claimType === "UNDELIVERED" ? input.undeliveredReason ?? null : null,
       location: { lat: input.lat, lng: input.lng, source, accuracyM: source === "device" ? input.accuracyM ?? null : null, fixAgeSec: gpsFixAgeSec },
-      distanceM, otpResult: claimType === "UNDELIVERED" ? "NOT_APPLICABLE" : risk.checks.find((c) => c.key === "otp")?.status === "pass" ? "VERIFIED" : otpValid ? "EXPIRED_OR_NOT_GEOLOCKED" : otpProvided ? "MISMATCH" : "MISSING",
+      distanceM, geofence: { limitM: GEOFENCE_M, matchedBy: fence.by, customerDistanceM, customerLocationSource: spot?.source ?? null, customerLocationAgeSec: spot?.ageSec ?? null },
+      otpResult: claimType === "UNDELIVERED" ? "NOT_APPLICABLE" : risk.checks.find((c) => c.key === "otp")?.status === "pass" ? "VERIFIED" : otpValid ? "EXPIRED_OR_NOT_GEOLOCKED" : otpProvided ? "MISMATCH" : "MISSING",
       proofType, call: claimType === "UNDELIVERED" ? call : null,
       photoRef, signatureRef, riskScore: risk.score, decision: risk.decision,
       explanation: risk.reasons.join("; "),
@@ -122,7 +129,7 @@ export async function submitAttempt(db: DB, input: AttemptInput) {
   });
   await db.update(deliveryAttempts).set({ eventHash: ev.hash }).where(eq(deliveryAttempts.id, attemptId));
 
-  return { attemptId, verificationId, investigationId, claimType, call, distanceM, otpProvided, otpValid, statusBefore, statusAfter, verificationState, risk, event: ev };
+  return { attemptId, verificationId, investigationId, claimType, call, distanceM, customerDistanceM, matchedBy: fence.by, otpProvided, otpValid, statusBefore, statusAfter, verificationState, risk, event: ev };
 }
 
 export class GeofenceError extends Error {}
@@ -130,7 +137,7 @@ const otpText = (awb: string, code: string) => `Blue Dart: Your delivery OTP for
 
 /**
  * Geo-locked OTP: a code is generated and sent to the customer's WhatsApp only when the rider's
- * location is inside the delivery geofence. The fix must be fresh and precise enough to trust.
+ * location is near the delivery address, or near the customer wherever they are. The fix must be fresh and precise enough to trust.
  */
 export async function issueOtp(db: DB, o: { shipmentId: string; lat: number; lng: number; locationSource: "device" | "simulated"; accuracyM?: number | null; fixAt?: number | null; actor: string; at?: Date; forceSimulated?: boolean }) {
   const at = o.at ?? new Date();
@@ -144,12 +151,15 @@ export async function issueOtp(db: DB, o: { shipmentId: string; lat: number; lng
     if (o.accuracyM == null || o.accuracyM > 500) throw new GeofenceError(`GPS accuracy is ±${o.accuracyM ?? "unknown"} m. Move to open sky and refresh your location.`);
   }
   const distanceM = haversineM(o.lat, o.lng, c.lat, c.lng);
-  if (distanceM > GEOFENCE_M) throw new GeofenceError(`You are ${distanceM >= 1000 ? `${(distanceM / 1000).toFixed(1)} km` : `${distanceM} m`} from the address. The OTP is sent only inside the ${GEOFENCE_M} m geofence.`);
+  const spot = await usableLocation(db, s.id, o.locationSource, at);
+  const customerDistanceM = spot ? haversineM(o.lat, o.lng, spot.lat, spot.lng) : null;
+  const fence = matchGeofence(distanceM, customerDistanceM);
+  if (!fence.by) throw new GeofenceError(`You are ${fmtMetres(distanceM)} from the address${customerDistanceM !== null ? ` and ${fmtMetres(customerDistanceM)} from the customer` : ""}. The OTP is sent only within ${GEOFENCE_M} m of the address or the customer.`);
   const otp = String(randomInt(100000, 999999));
   await db.update(shipments).set({ otp, otpIssuedAt: at, otpIssueDistanceM: distanceM, updatedAt: at }).where(eq(shipments.id, s.id));
   const sent = await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: c.phone, at, forceSimulated: o.forceSimulated, body: otpText(s.awb, otp), logBody: otpText(s.awb, "••••••") });
-  await appendEvent(db, { eventType: "OTP_ISSUED", shipmentId: s.id, actor: o.actor, at, data: { channel: "whatsapp", mode: sent.mode, distanceM, location: { lat: o.lat, lng: o.lng, source: o.locationSource, accuracyM: o.accuracyM ?? null } } });
-  return { otp, distanceM, sent };
+  await appendEvent(db, { eventType: "OTP_ISSUED", shipmentId: s.id, actor: o.actor, at, data: { channel: "whatsapp", mode: sent.mode, distanceM, customerDistanceM, matchedBy: fence.by, location: { lat: o.lat, lng: o.lng, source: o.locationSource, accuracyM: o.accuracyM ?? null } } });
+  return { otp, distanceM, matchedBy: fence.by, sent };
 }
 
 export function customerPrompt(awb: string, claimType: ClaimType) {
@@ -176,6 +186,7 @@ export async function actOnInvestigation(db: DB, id: string, action: SupervisorA
   if (action === "reverify") { vstate = "REVERIFY_REQUIRED"; invStatus = "REVERIFY_REQUESTED"; }
   await db.update(investigations).set({ status: invStatus, resolution: note || null, resolvedBy: actor, updatedAt: now }).where(eq(investigations.id, id));
   await db.update(shipments).set({ status, verificationState: vstate, updatedAt: now }).where(eq(shipments.id, s.id));
+  if (status !== "OUT_FOR_DELIVERY") await clearLocation(db, s.id);
   if (action === "reverify") await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: r.phone, body: `Blue Dart rider notice: Re-verification required for ${s.awb}. Return to the customer address and capture fresh proof at the doorstep.` });
   if (action === "reject") await sendMessage(db, { shipmentId: s.id, channel: "whatsapp", to: r.phone, body: `Blue Dart rider notice: Your ${claimed === "DELIVERED" ? "Delivered" : "Undelivered"} status for ${s.awb} was rejected after investigation. Shipment remains out for delivery.` });
   await appendEvent(db, { eventType: `SUPERVISOR_${action.toUpperCase()}`, shipmentId: s.id, actor, at: now, data: { investigationId: id, attemptId: inv.attemptId, note: note || null, statusBefore, statusAfter: status, verificationState: vstate } });
@@ -200,6 +211,7 @@ export async function recordCustomerResponse(db: DB, verificationId: string, res
     await db.update(customers).set({ disputes: sql`${customers.disputes} + 1` }).where(eq(customers.id, s.customerId));
   }
   await db.update(shipments).set({ status, verificationState: vstate, updatedAt: now }).where(eq(shipments.id, s.id));
+  if (status !== "OUT_FOR_DELIVERY") await clearLocation(db, s.id);
   await appendEvent(db, { eventType: `CUSTOMER_${response}`, shipmentId: s.id, actor, at: now, data: { verificationId, channel, statusBefore: s.status, statusAfter: status, investigationId } });
   return { status, verificationState: vstate };
 }

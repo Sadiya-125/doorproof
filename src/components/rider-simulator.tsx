@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MapPin, LocateFixed, KeyRound, Send, Loader2, MessageCircle, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser, Lock } from "lucide-react";
+import { MapPin, LocateFixed, Home, UserRound, KeyRound, Send, Loader2, MessageCircle, Camera, PenLine, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight, PackageCheck, PackageX, Eraser, Lock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -11,26 +11,17 @@ import { StatusBadge, VerificationBadge } from "@/components/status";
 import { ChecksList, GatewayPillars, ScoreGauge } from "@/components/checks";
 import { DoorRadar, MapView, decisionColor, reverseGeocode } from "@/components/maps";
 import { cn } from "@/lib/utils";
-import type { RiskResult } from "@/lib/risk";
+import { haversineM, offsetM } from "@/lib/geo";
+import { GEOFENCE_M, matchGeofence, type RiskResult } from "@/lib/risk";
+import { GeofenceTargets } from "@/components/geofence-targets";
+import { AskCustomer, customerNote, useCustomerLocation } from "@/components/customer-location-control";
 
 export interface SimShipment { id: string; awb: string; description: string; status: string; verificationState: string; customer: string; phone: string; address: string; lat: number; lng: number; rider: string; riderId: string; hub: string }
 interface Result { attemptId: string; investigationId: string | null; claimType: string; distanceM: number; statusBefore: string; statusAfter: string; verificationState: string; risk: RiskResult; event: { seq: number; hash: string; prevHash: string } }
 interface CallResult { id: string; mode: string; outcome: string; status: string; sentAt: string; replySeconds?: number }
 type Claim = "DELIVERED" | "UNDELIVERED";
 const REASONS = ["Customer not available", "Address not found", "Customer refused", "Premises closed"];
-const GEOFENCE_M = 150;
 const FIX_REFRESH_MS = 60_000;
-function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371000, r = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
-  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
-}
-const fmtM = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
-
-function offset(lat: number, lng: number, m: number) {
-  const d = m / Math.SQRT2;
-  return { lat: +(lat + d / 111320).toFixed(6), lng: +(lng + d / (111320 * Math.cos((lat * Math.PI) / 180))).toFixed(6) };
-}
 async function sha256Hex(s: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -61,7 +52,7 @@ function SignaturePad({ onChange }: { onChange: (data: string | null) => void })
   );
 }
 
-export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments: SimShipment[]; initialId?: string; canSubmit: boolean }) {
+export function RiderSimulator({ shipments, initialId, staffLinks }: { shipments: SimShipment[]; initialId?: string; /** Case and shipment records are open to administrators, not riders. */ staffLinks: boolean }) {
   const router = useRouter();
   const [id, setId] = useState(initialId && shipments.some((s) => s.id === initialId) ? initialId : shipments[0]?.id ?? "");
   const s = useMemo(() => shipments.find((x) => x.id === id), [shipments, id]);
@@ -88,7 +79,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     setLoc({ lat: f.lat, lng: f.lng }); setLocSource(f.source); setAccuracy(f.accuracyM); setFixAt(f.fixAt); setNear(null);
     reverseGeocode(f.lat, f.lng).then(setNear).catch(() => setNear(null));
   };
-  const placeAtDoor = () => { if (s) setPin({ ...offset(s.lat, s.lng, 12), source: "simulated", accuracyM: null, fixAt: Date.now() }); };
+  const placeNear = (p: { lat: number; lng: number }) => setPin({ ...offsetM(p.lat, p.lng, 12), source: "simulated", accuracyM: null, fixAt: Date.now() });
   // Reads a fresh device fix (position, accuracy radius and the time it was taken).
   function readGps(): Promise<Fix | null> {
     if (!("geolocation" in navigator)) { setErr("This browser cannot share its location."); return Promise.resolve(null); }
@@ -105,7 +96,13 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     if (locSource === "device" && (!fixAt || Date.now() - fixAt > FIX_REFRESH_MS)) return readGps();
     return { ...loc, source: locSource, accuracyM: accuracy, fixAt: locSource === "device" ? fixAt! : Date.now() };
   }
-  const dist = s && loc ? distanceM(loc, s) : null;
+  const { location: shared, refresh: refreshShared } = useCustomerLocation(id);
+  // Same rule as the server: recent, precise, and a simulated customer only counts for a simulated rider.
+  const customer = shared && !shared.problem && (shared.source !== "simulated" || !loc || locSource === "simulated") ? shared : null;
+  const addressM = s && loc ? haversineM(loc.lat, loc.lng, s.lat, s.lng) : null;
+  const customerM = customer && loc ? haversineM(loc.lat, loc.lng, customer.lat, customer.lng) : null;
+  const fence = addressM === null ? null : matchGeofence(addressM, customerM);
+  const inRange = !!fence?.by;
 
   async function post<T>(url: string, body?: unknown): Promise<T | null> {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -117,7 +114,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
     if (!s) return null;
     setBusy("otp"); setErr(null);
     const f = await currentFix();
-    if (!f) { setBusy(null); setErr("Set your location first. The OTP is sent only from inside the geofence."); return null; }
+    if (!f) { setBusy(null); setErr("Set your location first. The OTP is sent only when you are in range."); return null; }
     const j = await post<{ mode: string; status: string; problem: string | null; simulatedOtp?: string }>(`/api/otp/${s.id}`, { lat: f.lat, lng: f.lng, locationSource: f.source, accuracyM: f.accuracyM, fixAt: f.source === "device" ? f.fixAt : null });
     setBusy(null);
     if (!j) return null;
@@ -189,23 +186,27 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
           </CardContent>
         </Card>
 
-        <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2"><MapPin className="size-4" />Rider location {loc ? (locSource === "device" ? <Badge tone="blue">Device GPS{accuracy ? ` ±${accuracy} m` : ""}</Badge> : <Badge tone="amber">Simulated location</Badge>) : null}</CardTitle></CardHeader>
+        <Card><CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center gap-2"><MapPin className="size-4" />Where are you? {loc ? (locSource === "device" ? <Badge tone="blue">Device GPS{accuracy ? ` ±${accuracy} m` : ""}</Badge> : <Badge tone="amber">Simulated location</Badge>) : null}</CardTitle><CardDescription>Be within {GEOFENCE_M} m of the delivery address, or of the customer wherever they are.</CardDescription></CardHeader>
           <CardContent className="space-y-3">
-            {s ? <MapView label="Delivery address and rider location" center={{ lat: s.lat, lng: s.lng }} height={220}
-              points={[{ lat: s.lat, lng: s.lng, color: "#065dac", title: "Consignee address", size: 8 }, ...(loc ? [{ ...loc, color: decisionColor(decision ?? "AMBER"), title: locSource === "device" ? "Rider (device GPS)" : "Rider (simulated location)" }] : [])]}
-              circles={[{ lat: s.lat, lng: s.lng, radiusM: 150, color: "#33a44c" }]}
-              lines={loc ? [{ from: loc, to: { lat: s.lat, lng: s.lng }, color: decisionColor(decision ?? "AMBER") }] : []} /> : null}
-            {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
+            {s ? <GeofenceTargets addressM={addressM} customerM={customerM} customerNote={customerNote(shared, loc ? locSource : null)} customerEmpty={customer ? "Not located" : shared ? "Not usable" : "Not shared"}>
+              <AskCustomer key={id} shipmentId={id} shared={shared} disabled={s.status !== "OUT_FOR_DELIVERY"} onChange={() => void refreshShared()} />
+            </GeofenceTargets> : null}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy === "gps"} onClick={useDeviceGps}>{busy === "gps" ? <Loader2 className="animate-spin" /> : <LocateFixed />}Use my GPS</Button>
-              <Button size="sm" variant="outline" onClick={placeAtDoor}>At the door (simulated)</Button>
+              <Button size="sm" variant="outline" onClick={() => { if (s) placeNear(s); }}><Home />At the address (simulated)</Button>
+              {shared?.source === "simulated" && !shared.problem ? <Button size="sm" variant="outline" onClick={() => placeNear(shared)}><UserRound />With the customer (simulated)</Button> : null}
             </div>
-            {dist !== null ? (
-              <p className={cn("rounded-md px-2 py-1.5 text-xs", dist <= GEOFENCE_M ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
-                {dist <= GEOFENCE_M ? `Inside the ${GEOFENCE_M} m geofence (${fmtM(dist)} from the address). The OTP can be sent.` : `Outside the geofence: ${fmtM(dist)} from the address. The OTP stays locked until you are within ${GEOFENCE_M} m.`}
+            {fence ? (
+              <p role="status" className={cn("rounded-md px-3 py-2 text-sm", inRange ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
+                {fence.by === "address" ? "You are at the address. You can send the OTP." : fence.by === "customer" ? "You are with the customer. You can send the OTP." : `Out of range. Get within ${GEOFENCE_M} m of the address or the customer to send the OTP.`}
                 {locSource === "device" && accuracy !== null && accuracy > 100 ? ` GPS accuracy is only ±${accuracy} m.` : ""}
               </p>
             ) : <p className="text-xs text-slate-500">Location, accuracy and the time of the fix are checked by the server before anything is saved.</p>}
+            {s ? <MapView label="Delivery address, customer and rider location" center={{ lat: s.lat, lng: s.lng }} height={240}
+              points={[{ lat: s.lat, lng: s.lng, color: "#065dac", title: "Delivery address", size: 8 }, ...(customer ? [{ lat: customer.lat, lng: customer.lng, color: "#7c3aed", title: customer.source === "simulated" ? "Customer (simulated location)" : "Customer's shared location", size: 12 }] : []), ...(loc ? [{ ...loc, color: decisionColor(decision ?? "AMBER"), title: locSource === "device" ? "Rider (device GPS)" : "Rider (simulated location)" }] : [])]}
+              circles={[{ lat: s.lat, lng: s.lng, radiusM: GEOFENCE_M, color: "#33a44c" }, ...(customer ? [{ lat: customer.lat, lng: customer.lng, radiusM: GEOFENCE_M, color: "#7c3aed" }] : [])]}
+              lines={loc ? [{ from: loc, to: fence?.nearest === "customer" && customer ? { lat: customer.lat, lng: customer.lng } : { lat: s.lat, lng: s.lng }, color: decisionColor(decision ?? "AMBER") }] : []} /> : null}
+            {loc ? <p className="text-xs text-slate-600">Rider pin {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}{near ? <> · near <span className="text-slate-800">{near}</span></> : null}</p> : null}
           </CardContent></Card>
 
         <Card><CardHeader className="pb-2"><CardTitle>Status to save</CardTitle></CardHeader>
@@ -222,8 +223,8 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
               <div className="space-y-2">
                 <Label htmlFor="otp" className="flex items-center gap-1.5"><KeyRound className="size-3.5" />Customer OTP</Label>
                 <div className="flex gap-2"><Input id="otp" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code (empty if none)" />
-                  <Button variant="outline" disabled={busy === "otp" || dist === null || dist > GEOFENCE_M} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : dist === null || dist > GEOFENCE_M ? <Lock /> : <Send />}Send OTP</Button></div>
-                <p className="text-xs text-slate-500">Sent to the customer&apos;s WhatsApp only from inside the geofence. Valid for 10 minutes.</p>
+                  <Button variant="outline" disabled={busy === "otp" || !inRange} onClick={issueOtp}>{busy === "otp" ? <Loader2 className="animate-spin" /> : !inRange ? <Lock /> : <Send />}Send OTP</Button></div>
+                <p className="text-xs text-slate-500">Sent to the customer&apos;s WhatsApp only when you are at the address or with the customer. Valid for 10 minutes.</p>
                 {otpMsg ? <p className="text-xs text-slate-600">{otpMsg}{simOtp ? <> Code: <button className="font-mono font-semibold text-blue-700 underline" onClick={() => setOtp(simOtp)}>{simOtp}</button></> : null}</p> : null}
               </div>
             ) : (
@@ -259,8 +260,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
               {claim === "DELIVERED" ? <div><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><PenLine className="size-3.5" />Customer signature</span><SignaturePad key={id} onChange={setSignature} /></div> : null}
             </div>
 
-            <Button size="lg" className="w-full" disabled={!!busy || !canSubmit} onClick={submit}>{busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}Mark as {claim === "DELIVERED" ? "Delivered" : "Undelivered"}</Button>
-            {!canSubmit ? <p className="text-xs text-slate-500">Your role cannot submit statuses. Switch to Rider or Administrator in <Link href="/settings" className="underline">Settings</Link>.</p> : null}
+            <Button size="lg" className="w-full" disabled={!!busy} onClick={submit}>{busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}Mark as {claim === "DELIVERED" ? "Delivered" : "Undelivered"}</Button>
             {err ? <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p> : null}
           </CardContent></Card>
       </div>
@@ -268,7 +268,7 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
       <div>
         <Card className="sticky top-4"><CardHeader><CardTitle>DoorProof verdict</CardTitle><CardDescription>Checked at the door, before the status is saved</CardDescription></CardHeader>
           <CardContent className="space-y-4">
-            {s ? <DoorRadar dest={{ lat: s.lat, lng: s.lng }} rider={loc} decision={decision} /> : null}
+            {s ? <DoorRadar address={{ lat: s.lat, lng: s.lng }} customer={customer} rider={loc} decision={decision} /> : null}
             {!result ? (
               <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Set your location, capture the evidence, then press <strong>Mark as</strong>. Every gateway check and the decision appear here.</p>
             ) : (
@@ -291,11 +291,11 @@ export function RiderSimulator({ shipments, initialId, canSubmit }: { shipments:
                   <div className="break-all opacity-70">prev {result.event.prevHash}</div>
                   <div className="break-all text-emerald-300">hash {result.event.hash}</div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                {staffLinks ? <div className="flex flex-wrap gap-2">
                   {result.investigationId ? <Link href={`/investigations/${result.investigationId}`} className={buttonVariants({ variant: "red" })}>Open exception <ArrowRight /></Link> : null}
                   {decision === "AMBER" ? <Link href="/investigations#awaiting" className={buttonVariants({ variant: "amber" })}>Awaiting customer reply <ArrowRight /></Link> : null}
                   <Link href={`/shipments/${s?.id ?? ""}`} className={buttonVariants({ variant: "outline" })}>Shipment record</Link>
-                </div>
+                </div> : null}
               </div>
             )}
           </CardContent></Card>

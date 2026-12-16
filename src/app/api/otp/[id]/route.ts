@@ -16,16 +16,16 @@ const Body = z.object({
   fixAt: z.number().int().positive().optional().nullable(),
 });
 
-// Geo-locked OTP: issued to the customer's WhatsApp only when the rider is inside the delivery geofence.
+// Geo-locked OTP: issued to the customer's WhatsApp only when the rider is near the address or the customer.
 export async function POST(req: Request, ctx: RouteContext<"/api/otp/[id]">) {
   try {
     const s = await requireRole(["rider", "admin"]);
     const { id } = await ctx.params;
     const body = Body.parse(await req.json());
     const db = await getDb();
-    const { otp, distanceM, sent } = await issueOtp(db, { shipmentId: id, ...body, accuracyM: body.accuracyM == null ? null : Math.round(body.accuracyM), actor: s.actor });
+    const { otp, distanceM, matchedBy, sent } = await issueOtp(db, { shipmentId: id, ...body, accuracyM: body.accuracyM == null ? null : Math.round(body.accuracyM), actor: s.actor });
     // The code is returned only when WhatsApp is not connected, so the flow can still be completed.
-    return NextResponse.json({ mode: sent.mode, status: sent.status, distanceM, problem: explainTwilioStatus(sent.status), simulatedOtp: sent.mode === "simulated" ? otp : undefined });
+    return NextResponse.json({ mode: sent.mode, status: sent.status, distanceM, matchedBy, problem: explainTwilioStatus(sent.status), simulatedOtp: sent.mode === "simulated" ? otp : undefined });
   } catch (e) {
     if (e instanceof GeofenceError) return NextResponse.json({ error: e.message, geofence: true }, { status: 409 });
     return handleError(e);

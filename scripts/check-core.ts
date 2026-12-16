@@ -10,6 +10,7 @@ import { submitAttempt, actOnInvestigation, issueOtp } from "../src/lib/services
 import { verifyChain } from "../src/lib/chain";
 import { recordDoorstepReply, sendDoorstepPing } from "../src/lib/calls";
 import { offsetM } from "../src/lib/geo";
+import { saveLocation } from "../src/lib/customer-location";
 
 async function main() {
   const db = drizzle(new PGlite(), { schema }) as any;
@@ -65,6 +66,47 @@ async function main() {
   const nf = await submitAttempt(db, { claimType: "UNDELIVERED", undeliveredReason: "Address not found", photoData: "x", shipmentId: u3.id, lat: d3.lat, lng: d3.lng, actor: "test", actorLabel: "Tester", at: new Date(Date.now() + 3600000) });
   console.log("UNDELIVERED address not found at the door", nf.risk.score, nf.risk.decision);
   if (nf.risk.decision === "GREEN") throw new Error("Address not found at the address must not be GREEN");
+  // Either-or geofence: 100 m from the address, or 100 m from the customer wherever they are.
+  const expect = (name: string, ok: boolean, info: unknown) => { console.log(ok ? "ok  " : "FAIL", name, info); if (!ok) throw new Error(name); };
+  const geoOf = (r: { risk: { checks: { key: string; status: string; detail: string }[] } }) => r.risk.checks.find((c) => c.key === "geofence")!;
+  const t0 = Date.now() + 4 * 3600000, when = (min: number) => new Date(t0 + min * 60000);
+  const pick = async (n: number) => { const s = open[open.length - n]; const [c] = await db.select().from(schema.customers).where(eq(schema.customers.id, s.customerId)); return { s, c }; };
+  const share = async (shipmentId: string, p: { lat: number; lng: number }, o: { source?: "device" | "whatsapp" | "simulated"; accuracyM?: number; at?: Date } = {}) => {
+    await saveLocation(db, { shipmentId, ...p, accuracyM: o.accuracyM ?? 12, source: o.source ?? "device", actor: "customer:share" });
+    await db.update(schema.customerLocations).set({ sharedAt: o.at ?? when(0) }).where(eq(schema.customerLocations.shipmentId, shipmentId));
+  };
+  const gps = (p: { lat: number; lng: number }, at: Date) => ({ lat: p.lat, lng: p.lng, locationSource: "device" as const, accuracyM: 10, fixAt: at.getTime() - 5000 });
+  const base = { actor: "test", actorLabel: "Tester", photoData: "x", signatureData: "data:image/png;base64,x" };
+
+  const A = await pick(4), away = offsetM(A.c.lat, A.c.lng, 6000), withThem = offsetM(away.lat, away.lng, 30);
+  expect("99 m from the address is in range", geoOf(await submitAttempt(db, { ...base, shipmentId: A.s.id, ...gps(offsetM(A.c.lat, A.c.lng, 99), when(-60)), at: when(-60) })).status === "pass", "");
+  expect("120 m from the address alone is not", geoOf(await submitAttempt(db, { ...base, shipmentId: A.s.id, ...gps(offsetM(A.c.lat, A.c.lng, 120), when(-50)), at: when(-50) })).status === "warn", "");
+  const no = await issueOtp(db, { shipmentId: A.s.id, ...gps(withThem, when(1)), actor: "test", at: when(1) }).then(() => null, (e: Error) => e.message);
+  expect("6 km away with nothing shared: OTP refused", !!no, no);
+  await share(A.s.id, away);
+  const met = await issueOtp(db, { shipmentId: A.s.id, ...gps(withThem, when(2)), actor: "test", at: when(2) });
+  expect("30 m from the customer, 6 km from home: OTP sent", met.matchedBy === "customer", met.distanceM);
+  const del = await submitAttempt(db, { ...base, shipmentId: A.s.id, ...gps(withThem, when(3)), otp: met.otp, at: when(3) });
+  expect("delivered with the customer is in range and never RED", del.matchedBy === "customer" && geoOf(del).status === "pass" && del.risk.decision !== "RED", `${del.risk.decision} ${del.risk.score}: ${geoOf(del).detail}`);
+
+  const B = await pick(5), bAway = offsetM(B.c.lat, B.c.lng, 6000);
+  const otpAt = async (min: number) => issueOtp(db, { shipmentId: B.s.id, ...gps(offsetM(bAway.lat, bAway.lng, 30), when(min)), actor: "test", at: when(min) }).then(() => "sent", () => "refused");
+  await share(B.s.id, bAway, { at: when(-16) }); expect("a location older than 15 min does not count", (await otpAt(0)) === "refused", "");
+  await share(B.s.id, bAway, { accuracyM: 400 }); expect("a ±400 m location does not count", (await otpAt(1)) === "refused", "");
+  await share(B.s.id, bAway, { source: "simulated" }); expect("a simulated customer never clears a real GPS fix", (await otpAt(1)) === "refused", "");
+  await share(B.s.id, offsetM(bAway.lat, bAway.lng, 400)); expect("400 m from the customer is out of range", (await otpAt(1)) === "refused", "");
+  await share(B.s.id, bAway);
+  await sendDoorstepPing(db, { shipmentId: B.s.id, actor: "test", historical: true, at: when(1) });
+  const absent = await submitAttempt(db, { ...base, claimType: "UNDELIVERED", undeliveredReason: "Customer not available", shipmentId: B.s.id, ...gps(offsetM(bAway.lat, bAway.lng, 30), when(4)), at: when(4) });
+  expect("'not available' beside a customer who shared is not GREEN", absent.risk.decision !== "GREEN", `${absent.risk.decision} ${absent.risk.score}`);
+  const C = await pick(6), home = offsetM(C.c.lat, C.c.lng, 10);
+  const g = await issueOtp(db, { shipmentId: C.s.id, ...gps(home, when(5)), actor: "test", at: when(5) });
+  await share(C.s.id, offsetM(C.c.lat, C.c.lng, 3000), { at: when(5) });
+  const at = await submitAttempt(db, { ...base, shipmentId: C.s.id, ...gps(home, when(6)), otp: g.otp, at: when(6) });
+  expect("at the address still passes when the customer is elsewhere", at.matchedBy === "address" && geoOf(at).status === "pass", geoOf(at).detail);
+  const [left] = await db.select().from(schema.customerLocations).where(eq(schema.customerLocations.shipmentId, C.s.id));
+  expect("the live position is deleted once the delivery is final", at.statusAfter === "OUT_FOR_DELIVERY" ? left.lat !== null : left.lat === null, at.statusAfter);
+
   const rows = await db.select().from(schema.auditEvents);
   console.log("chain", verifyChain(rows).valid, rows.length);
   await db.execute(sql.raw(`update audit_events set payload = jsonb_set(payload, '{riskScore}', '5') where seq = 3`));

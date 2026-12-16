@@ -3,6 +3,7 @@ import { asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Role } from "../auth";
 import { sendDoorstepPing } from "../calls";
+import { requestLocation } from "../customer-location";
 import { verifyChain } from "../chain";
 import { activityByDay, loadCore, loadShipmentDetail } from "../data";
 import { getDb } from "../db";
@@ -46,7 +47,7 @@ const OPEN = ["OPEN", "REVERIFY_REQUESTED"];
 export const TOOLS: Record<string, ToolDef> = {
   ops_snapshot: define({
     description: "Current totals: shipments by status, decisions, open cases, pending customer replies, and the last 7 days.",
-    input: z.object({}), roles: ["admin", "supervisor", "rider"],
+    input: z.object({}), roles: STAFF,
     run: async () => {
       const d = await loadCore();
       const tally = (xs: string[]) => xs.reduce<Record<string, number>>((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {});
@@ -68,7 +69,7 @@ export const TOOLS: Record<string, ToolDef> = {
       const ver = new Map(d.verifications.map((v) => [v.id, v])), att = new Map(d.attempts.map((a) => [a.id, a]));
       const row = (shipmentId: string, verificationId: string) => {
         const s = ship.get(shipmentId)!, v = ver.get(verificationId), a = v && att.get(v.attemptId);
-        return { shipment: s.id, awb: s.awb, item: s.description, valueInr: s.valueInr, customer: cust.get(s.customerId), rider: rid.get(s.riderId), hub: s.hub, riderClaimed: a?.claimedStatus, distanceM: a?.distanceM, riskScore: v?.riskScore, reasons: v?.reasons };
+        return { shipment: s.id, awb: s.awb, item: s.description, valueInr: s.valueInr, customer: cust.get(s.customerId), rider: rid.get(s.riderId), hub: s.hub, riderClaimed: a?.claimedStatus, metresFromAddress: a?.distanceM, metresFromCustomer: a?.customerDistanceM, riskScore: v?.riskScore, reasons: v?.reasons };
       };
       const cases = d.investigations.filter((i) => OPEN.includes(i.status)).sort((a, b) => b.riskScore - a.riskScore);
       const waiting = d.verifications.filter((v) => v.customerConfirmation === "PENDING");
@@ -82,17 +83,18 @@ export const TOOLS: Record<string, ToolDef> = {
   shipment_brief: define({
     description: "Everything DoorProof knows about one shipment: status, customer, rider, latest evidence, checks, reasons, case and timeline. Never includes the OTP.",
     input: z.object({ shipment: ref }), roles: ["admin", "supervisor", "rider"],
-    run: async (_c, { shipment }) => {
+    run: async (c, { shipment }) => {
       const d = (await loadShipmentDetail((await findShipment(shipment)).id))!;
+      const staff = c.role !== "rider";
       const a = d.attempts[0], v = d.verifications[0], i = d.investigations[0];
       return {
-        id: d.shipment.id, awb: d.shipment.awb, url: `/shipments/${d.shipment.id}`, item: d.shipment.description, valueInr: d.shipment.valueInr, hub: d.shipment.hub,
+        id: d.shipment.id, awb: d.shipment.awb, url: staff ? `/shipments/${d.shipment.id}` : `/rider?shipment=${d.shipment.id}`, item: d.shipment.description, valueInr: d.shipment.valueInr, hub: d.shipment.hub,
         officialStatus: d.shipment.status, verificationState: d.shipment.verificationState,
-        customer: { name: d.customer.name, address: d.customer.address, pastDisputes: d.customer.disputes }, rider: { id: d.rider.id, name: d.rider.name },
+        customer: { name: d.customer.name, address: d.customer.address, ...(staff ? { pastDisputes: d.customer.disputes } : {}) }, rider: { id: d.rider.id, name: d.rider.name },
         attempts: d.attempts.length,
-        latestAttempt: a ? { claimed: a.claimedStatus, undeliveredReason: a.undeliveredReason, distanceM: a.distanceM, locationSource: a.locationSource, otpCorrect: a.otpValid, photo: !!a.photoRef, signature: !!a.signatureRef, at: a.createdAt } : null,
+        latestAttempt: a ? { claimed: a.claimedStatus, undeliveredReason: a.undeliveredReason, metresFromAddress: a.distanceM, metresFromCustomer: a.customerDistanceM, locationSource: a.locationSource, otpCorrect: a.otpValid, photo: !!a.photoRef, signature: !!a.signatureRef, at: a.createdAt } : null,
         latestCheck: v ? { decision: v.decision, riskScore: v.riskScore, reasons: v.reasons, nextAction: v.nextAction, customerReply: v.customerConfirmation } : null,
-        case: i ? { status: i.status, note: i.resolution, url: `/investigations/${i.id}` } : null,
+        case: i ? { status: i.status, ...(staff ? { note: i.resolution, url: `/investigations/${i.id}` } : {}) } : null,
         doorstepMessages: d.calls.map((c) => ({ outcome: c.outcome, at: c.createdAt })),
         timeline: d.events.slice(-8).map((e) => ({ event: e.eventType, at: e.createdAt })),
       };
@@ -176,6 +178,15 @@ export const TOOLS: Record<string, ToolDef> = {
       if (row.status !== "OUT_FOR_DELIVERY") throw new Error(`${s.id} is not out for delivery`);
       const r = await sendDoorstepPing(db, { shipmentId: s.id, actor: c.actor });
       return { shipment: s.id, outcome: r.outcome, mode: r.mode, waitSeconds: 60 };
+    },
+  }),
+  request_customer_location: define({
+    description: "Ask the customer on WhatsApp to share where they are, so the rider can deliver to them away from the address.",
+    input: z.object({ shipment: ref }), roles: ["rider", "admin"], confirm: true,
+    run: async (c, { shipment }) => {
+      const s = await findShipment(shipment);
+      const r = await requestLocation(await getDb(), { shipmentId: s.id, actor: c.actor });
+      return { shipment: s.id, mode: r.mode, outcome: /failed|undelivered/i.test(r.status) ? "failed" : "sent" };
     },
   }),
   my_deliveries: define({

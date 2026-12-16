@@ -15,6 +15,13 @@
       "when": 1797427793492,
       "tag": "0001_workable_triathlon",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797431432867,
+      "tag": "0002_customer_location",
+      "breakpoints": true
     }
   ]
 }

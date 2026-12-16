@@ -13,7 +13,7 @@ export default async function SignInPage() {
         <span className="grid size-10 place-items-center rounded-xl bg-emerald-500"><ShieldCheck className="size-6" /></span>
         <span><span className="block font-display text-2xl font-semibold leading-tight">DoorProof</span><span className="block text-xs text-blue-100">for Blue Dart operations</span></span>
       </div>
-      <SignIn routing="path" path="/sign-in" fallbackRedirectUrl="/" />
+      <SignIn routing="path" path="/sign-in" withSignUp fallbackRedirectUrl="/" signUpForceRedirectUrl="/welcome" />
     </div>
   );
 }

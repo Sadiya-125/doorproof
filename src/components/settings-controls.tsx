@@ -3,23 +3,19 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ROLES, ROLE_INFO, type Role } from "@/lib/roles";
 
-const ROLES = [
-  { id: "admin", label: "Administrator", desc: "Everything, including the integrity test and dataset reset" },
-  { id: "supervisor", label: "Supervisor", desc: "Investigations, confirmations, TrustTrace" },
-  { id: "rider", label: "Rider", desc: "Submit delivery attempts only" },
-] as const;
 
-export function RoleSwitcher({ current }: { current: string }) {
-  const router = useRouter();
+/** Local mode only: there is no sign-in, so the role can be switched freely. */
+export function RoleSwitcher({ current }: { current: Role }) {
   const [pending, start] = useTransition();
-  const set = (role: string) => start(async () => { await fetch("/api/settings/role", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) }); router.refresh(); });
+  const set = (role: Role) => start(async () => { await fetch("/api/account/role", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) }); window.location.reload(); });
   return (
     <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Access role">
       {ROLES.map((r) => (
-        <button key={r.id} role="radio" aria-checked={current === r.id} disabled={pending} onClick={() => set(r.id)}
-          className={`rounded-lg border p-3 text-left text-sm transition-colors ${current === r.id ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 hover:bg-slate-50"}`}>
-          <div className="font-medium">{r.label}</div><div className={`text-xs ${current === r.id ? "text-slate-300" : "text-slate-500"}`}>{r.desc}</div>
+        <button key={r} role="radio" aria-checked={current === r} disabled={pending} onClick={() => set(r)}
+          className={`rounded-lg border p-3 text-left text-sm transition-colors ${current === r ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 hover:bg-slate-50"}`}>
+          <div className="font-medium">{ROLE_INFO[r].label}</div><div className={`text-xs ${current === r ? "text-slate-300" : "text-slate-500"}`}>{ROLE_INFO[r].summary}</div>
         </button>
       ))}
     </div>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MapPin, Phone, User, MessageSquare, Hash } from "lucide-react";
 import type { loadShipmentDetail } from "@/lib/data";
-import type { Check } from "@/lib/risk";
+import { matchGeofence, type Check } from "@/lib/risk";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DecisionBadge, InvBadge, StatusBadge, VerificationBadge } from "@/components/status";
@@ -16,7 +16,7 @@ import { explainTwilioStatus } from "@/lib/comm";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof loadShipmentDetail>>>;
 
-export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focusInvestigationId?: string; canAct: boolean }) {
+export function CaseView({ d, focusInvestigationId }: { d: Detail; focusInvestigationId?: string }) {
   const inv = d.investigations.find((i) => i.id === focusInvestigationId) ?? d.investigations[0];
   const focusAttempt = inv ? d.attempts.find((a) => a.id === inv.attemptId) : d.attempts[0];
   const focusVer = focusAttempt ? d.verifications.find((v) => v.attemptId === focusAttempt.id) : undefined;
@@ -50,7 +50,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
             <CardContent className="space-y-2">
               {d.verifications.map((v) => {
                 const a = d.attempts.find((x) => x.id === v.attemptId);
-                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? fmtDist(a.distanceM) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "doorstep WhatsApp sent" : "no doorstep contact") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ? a.proofType.replace("+", " and ") : "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
+                return <div key={v.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm"><div><div className="font-medium">{fmtTime(v.createdAt)}</div><div className="text-xs text-slate-500">{a?.claimedStatus === "UNDELIVERED" ? "Undelivered" : "Delivered"} claim · {a ? (a.customerDistanceM !== null && matchGeofence(a.distanceM, a.customerDistanceM).nearest === "customer" ? `${fmtDist(a.customerDistanceM)} from the customer` : `${fmtDist(a.distanceM)} from the address`) : ""} · {a?.claimedStatus === "UNDELIVERED" ? (a.callId ? "doorstep WhatsApp sent" : "no doorstep contact") : `OTP ${a?.otpValid ? "verified" : a?.otpProvided ? "mismatch" : "missing"}`} · {a?.proofType ? a.proofType.replace("+", " and ") : "no proof"}</div></div><div className="flex items-center gap-2"><span className="tabular-nums text-xs">{v.riskScore}</span><DecisionBadge d={v.decision} /></div></div>;
               })}
               {d.verifications.length === 0 ? <p className="text-sm text-slate-500">No attempts yet.</p> : null}
             </CardContent></Card>
@@ -81,6 +81,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
           <CardContent>
             {focusAttempt && focusVer ? (() => {
               const undelivered = focusAttempt.claimedStatus === "UNDELIVERED";
+              const fence = matchGeofence(focusAttempt.distanceM, focusAttempt.customerDistanceM);
               const call = d.calls.find((x) => x.id === focusAttempt.callId);
               const tone = focusVer.decision === "GREEN" ? "bg-emerald-50" : focusVer.decision === "AMBER" ? "bg-amber-50" : "bg-red-50";
               const images = [
@@ -90,7 +91,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
               const confirmation = focusVer.customerConfirmation === "PENDING" ? "Awaiting customer reply" : focusVer.customerConfirmation === "CONFIRMED" ? "Customer said YES" : focusVer.customerConfirmation === "DENIED" ? "Customer said NO" : null;
               const details = [
                 <span key="id" className="font-normal text-slate-700">{actorName(focusAttempt.submittedBy, d.names)}</span>,
-                <span key="geo">{fmtDist(focusAttempt.distanceM)} <span className="font-normal text-slate-500">{focusAttempt.locationSource === "device" ? `device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""}` : "simulated location"}</span></span>,
+                <span key="geo">{fmtDist(fence.nearestM)} from {fence.nearest === "customer" ? "the customer" : "the address"} <span className="font-normal text-slate-500">{focusAttempt.locationSource === "device" ? `device GPS${focusAttempt.gpsAccuracyM != null ? ` ±${focusAttempt.gpsAccuracyM} m` : ""}` : "simulated location"}</span></span>,
                 <span key="cust">{undelivered ? (!call ? "No doorstep WhatsApp" : call.outcome === "replied" ? `Replied in ${call.talkSeconds}s` : call.outcome === "failed" ? "WhatsApp not delivered" : "WhatsApp sent, no reply") : focusAttempt.otpValid ? "OTP verified" : focusAttempt.otpProvided ? "Wrong OTP" : "No OTP"}{confirmation ? <span className="block font-normal text-slate-600">{confirmation}</span> : null}</span>,
                 images.length ? (
                   <span key="ev" className="flex gap-2">
@@ -113,7 +114,8 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
                     </div>
                   </div>
                   <GatewayPillars checks={focusVer.checks as Check[]} details={details} />
-                  <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} decision={focusVer.decision} simulated={focusAttempt.locationSource !== "device"} />
+                  <CaseMap dest={{ lat: d.customer.lat, lng: d.customer.lng }} rider={{ lat: focusAttempt.lat, lng: focusAttempt.lng }} addressM={focusAttempt.distanceM}
+                    customer={focusAttempt.customerDistanceM !== null && focusAttempt.customerLat !== null && focusAttempt.customerLng !== null ? { lat: focusAttempt.customerLat, lng: focusAttempt.customerLng, distanceM: focusAttempt.customerDistanceM, source: focusAttempt.customerLocationSource ?? "device" } : null} decision={focusVer.decision} simulated={focusAttempt.locationSource !== "device"} />
                   {images.length ? (
                     <div id="proof-images" className={`grid scroll-mt-4 gap-3 ${images.length > 1 ? "sm:grid-cols-2" : ""}`}>
                       {images.map((im) => (
@@ -135,7 +137,7 @@ export function CaseView({ d, focusInvestigationId, canAct }: { d: Detail; focus
       {inv ? (
         <Card><CardHeader><CardTitle>Supervisor decision</CardTitle><CardDescription>Every action updates the shipment, the investigation and the TrustTrace ledger.</CardDescription></CardHeader>
           <CardContent>
-            {open ? (canAct ? <InvestigationActions id={inv.id} /> : <p className="text-sm text-slate-500">Switch to the Supervisor or Administrator role in Settings to act on this case.</p>)
+            {open ? <InvestigationActions id={inv.id} />
               : <p className="text-sm text-slate-700">Closed as <InvBadge s={inv.status} /> by {actorName(inv.resolvedBy, d.names)}{inv.resolution ? `: ${inv.resolution}` : ""}</p>}
             {inv.status === "REVERIFY_REQUESTED" ? <p className="mt-2 text-xs text-blue-800">Re-verification requested. The rider can submit a new status from the Rider App; the case stays open until a supervisor closes it.</p> : null}
           </CardContent></Card>

@@ -7,6 +7,7 @@ const TITLES: Record<string, string> = {
   resolve_case: "Decide this case",
   record_customer_answer: "Record the customer's answer",
   send_doorstep_message: "Send the doorstep WhatsApp",
+  request_customer_location: "Ask the customer for their location",
 };
 /** Tools that change something. They always show an ActionCard before they run. */
 export const isAction = (name: string) => name in TITLES;
