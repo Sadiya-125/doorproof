@@ -10,6 +10,7 @@ import { submitAttempt, actOnInvestigation, issueOtp } from "../src/lib/services
 import { verifyChain } from "../src/lib/chain";
 import { recordDoorstepReply, sendDoorstepPing } from "../src/lib/calls";
 import { offsetM } from "../src/lib/geo";
+import { addFragment, turnText, type Turn } from "../src/lib/transcript";
 import { saveLocation } from "../src/lib/customer-location";
 
 async function main() {
@@ -106,6 +107,10 @@ async function main() {
   expect("at the address still passes when the customer is elsewhere", at.matchedBy === "address" && geoOf(at).status === "pass", geoOf(at).detail);
   const [left] = await db.select().from(schema.customerLocations).where(eq(schema.customerLocations.shipmentId, C.s.id));
   expect("the live position is deleted once the delivery is final", at.statusAfter === "OUT_FOR_DELIVERY" ? left.lat !== null : left.lat === null, at.statusAfter);
+
+  const heard = ([["assistant", "DoorProof here:", true], ["assistant", "What would you like to know?", true], ["user", "दिल्ली में", false], ["user", "दिल्ली में कितने riders", true], ["user", "हैं", false], ["assistant", "Delhi में", true], ["user", "हैं?", true], ["assistant", "3", true], ["assistant", "riders हैं", true], ["assistant", ".", true]] as const)
+    .reduce<Turn[]>((t, [role, text, final]) => addFragment(t, role, text, final), []).map(turnText);
+  expect("voice fragments become one line per turn", JSON.stringify(heard) === JSON.stringify(["DoorProof here: What would you like to know?", "दिल्ली में कितने riders हैं?", "Delhi में 3 riders हैं."]), heard);
 
   const rows = await db.select().from(schema.auditEvents);
   console.log("chain", verifyChain(rows).valid, rows.length);

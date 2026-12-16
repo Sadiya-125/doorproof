@@ -71,7 +71,9 @@ One set of tools (`src/lib/assistant/tools.ts`) serves both chat and voice, with
 | Supervisor | "What needs my attention?", a spoken or written case brief, approve, reject or reverify a case, record a customer's answer |
 | Administrator | The above, plus any question in SQL, schema and database diagnostics, and data changes through Neon MCP |
 | Rider | Open deliveries, what proof a status needs, sending the doorstep WhatsApp, asking a customer for their location, hands-free |
-| Customer | Answers an AMBER check by voice in English or Hindi. A "no" opens a case, exactly like a WhatsApp NO |
+| Customer | Answers an AMBER check by voice in English, Hindi or Hinglish. A "no" opens a case, exactly like a WhatsApp NO |
+
+**Languages.** Voice listens and replies in English, Hindi and Hinglish, following whatever the speaker last used. Vapi bills calls by the minute after its starter credit, whichever of these languages is spoken.
 
 **How it stays trustworthy.** An assistant that could edit a status would defeat the product, so the limits are in Postgres and on the server, not in the prompt:
 

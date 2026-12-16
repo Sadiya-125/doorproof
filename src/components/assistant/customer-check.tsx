@@ -35,7 +35,7 @@ export function CustomerCheck({ token, claim, voice }: { token: string; claim: s
       ) : null}
       {voice && live ? <Button size="lg" variant="red" className="w-full" onClick={v.stop}>{v.status === "connecting" ? <Loader2 className="animate-spin" /> : <PhoneOff />}{v.status === "connecting" ? "Connecting" : "End call"}</Button> : null}
       {voice && !live ? <Button size="lg" className="w-full" disabled={busy} onClick={() => void v.start(url)}><Mic />Answer by voice, English or हिन्दी</Button> : null}
-      {v.lines.length ? <div className="max-h-64 overflow-y-auto"><Transcript lines={v.lines} /></div> : null}
+      {v.turns.length ? <div className="max-h-64 overflow-y-auto"><Transcript turns={v.turns} /></div> : null}
       {err || voiceError ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{err ?? voiceError}</p> : null}
     </div>
   );

@@ -28,6 +28,10 @@
 - Location rule: within 100 m of the address or of the customer wherever they are, with a live-share link, WhatsApp pins and a labelled simulation.
 - Assistant declines unrelated questions, and switches Gemini models when the main one is unavailable.
 
+## v5: voice languages
+- Voice replies in the language spoken: English, Hindi or Hinglish. Moved from the retired "Neha" voice to "Naina" (version 2).
+- The voice transcript shows one complete message per turn instead of one bubble per speech fragment.
+
 ## Next
 - Link each rider account to its rider record, so a rider sees only their own shipments.
 - Restrict who may sign up in Clerk before real use.

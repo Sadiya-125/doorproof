@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type Vapi from "@vapi-ai/web";
+import { addFragment, type Turn } from "@/lib/transcript";
 
 export type VoiceStatus = "idle" | "connecting" | "live";
-export interface Line { role: "user" | "assistant"; text: string; final: boolean }
 export interface VoiceToolCall { id: string; name: string; input: Record<string, unknown> }
 
 /** Plain explanation of the failures people actually hit. */
@@ -17,7 +17,7 @@ function explain(e: unknown): string {
 
 export function useVoice(onToolCall?: (c: VoiceToolCall) => void) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [turns, setTurns] = useState<Turn[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export function useVoice(onToolCall?: (c: VoiceToolCall) => void) {
   useEffect(() => () => { void vapi.current?.stop(); }, []);
 
   const start = useCallback(async (sessionUrl: string, init?: RequestInit) => {
-    setError(null); setLines([]); setMuted(false); setStatus("connecting");
+    setError(null); setTurns([]); setMuted(false); setStatus("connecting");
     try {
       const res = await fetch(sessionUrl, init);
       const j = await res.json();
@@ -44,12 +44,7 @@ export function useVoice(onToolCall?: (c: VoiceToolCall) => void) {
       v.on("call-start-failed", (e) => { fail(e); setStatus("idle"); });
       v.on("message", (m) => {
         if (m.type === "transcript" && (m.role === "user" || m.role === "assistant")) {
-          const next: Line = { role: m.role, text: String(m.transcript ?? ""), final: m.transcriptType === "final" };
-          // Partial transcripts replace each other until the final one arrives.
-          setLines((prev) => {
-            const last = prev[prev.length - 1];
-            return last && last.role === next.role && !last.final ? [...prev.slice(0, -1), next] : [...prev, next];
-          });
+          setTurns((prev) => addFragment(prev, m.role, String(m.transcript ?? ""), m.transcriptType === "final"));
         }
         if (m.type === "tool-calls") for (const c of m.toolCallList ?? []) {
           const raw = c.function?.arguments ?? c.arguments ?? {};
@@ -67,5 +62,5 @@ export function useVoice(onToolCall?: (c: VoiceToolCall) => void) {
   const toggleMute = useCallback(() => { const next = !muted; vapi.current?.setMuted(next); setMuted(next); }, [muted]);
   /** Tells the assistant what happened on screen, so it can say so. */
   const tell = useCallback((content: string) => { if (status === "live") vapi.current?.send({ type: "add-message", message: { role: "system", content }, triggerResponseEnabled: true }); }, [status]);
-  return { status, lines, speaking, muted, error, start, stop, toggleMute, tell };
+  return { status, turns, speaking, muted, error, start, stop, toggleMute, tell };
 }

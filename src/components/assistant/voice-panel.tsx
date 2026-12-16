@@ -5,14 +5,15 @@ import { Loader2, Mic, MicOff, PhoneOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ActionCard, isAction } from "./action-card";
-import { useVoice, type Line, type VoiceToolCall } from "./use-voice";
+import { turnText, type Turn } from "@/lib/transcript";
+import { useVoice, type VoiceToolCall } from "./use-voice";
 
-export function Transcript({ lines }: { lines: Line[] }) {
+export function Transcript({ turns }: { turns: Turn[] }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [lines]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [turns]);
   return (
     <div className="space-y-2 text-sm" aria-live="polite">
-      {lines.map((l, i) => <p key={i} className={cn("w-fit max-w-[88%] rounded-xl px-3 py-2", l.role === "user" ? "ml-auto rounded-br-sm bg-blue-600 text-white" : "rounded-bl-sm bg-slate-100 text-slate-800", !l.final && "opacity-70")}>{l.text}</p>)}
+      {turns.map((t, i) => <p key={i} className={cn("w-fit max-w-[88%] rounded-xl px-3 py-2", t.role === "user" ? "ml-auto rounded-br-sm bg-blue-600 text-white" : "rounded-bl-sm bg-slate-100 text-slate-800")}>{turnText(t)}</p>)}
       <div ref={end} />
     </div>
   );
@@ -48,9 +49,9 @@ export function VoicePanel({ page, examples, ready }: { page: string; examples: 
   return (
     <>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {v.lines.length ? <Transcript lines={v.lines} /> : !live ? (
+        {v.turns.length ? <Transcript turns={v.turns} /> : !live ? (
           <div className="space-y-2 text-sm text-slate-600">
-            <p>{ready ? "Talk to DoorProof hands-free, in English or Hindi. Changes appear here for you to confirm." : "Voice is not connected yet. An administrator needs to add the Vapi public key (NEXT_PUBLIC_VAPI_WEB_TOKEN) and redeploy."}</p>
+            <p>{ready ? "Talk to DoorProof hands-free in English, Hindi or Hinglish, and it answers the same way. Changes appear here for you to confirm." : "Voice is not connected yet. An administrator needs to add the Vapi public key (NEXT_PUBLIC_VAPI_WEB_TOKEN) and redeploy."}</p>
             {ready ? <ul className="space-y-1 text-slate-500">{examples.map((e) => <li key={e}>“{e}”</li>)}</ul> : null}
           </div>
         ) : null}

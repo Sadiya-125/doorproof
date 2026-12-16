@@ -14,7 +14,9 @@ const OPS_MINUTES = 10;
 const server = (origin: string, token: string) => ({ url: `${origin}/api/assistant/voice/tools`, timeoutSeconds: 20, headers: { "x-doorproof-call": token } });
 const jsonSchema = (s: z.ZodObject) => { const j = z.toJSONSchema(s, { io: "input" }) as Record<string, unknown>; delete j.$schema; delete j.additionalProperties; return j; };
 const base = {
-  voice: { provider: "vapi", voiceId: "Neha" },
+  // Version 2 voices follow the language of each reply. The transcriber handles English and Hindi mixed in one sentence.
+  voice: { provider: "vapi", voiceId: "Naina", version: "2", language: "auto" },
+  transcriber: { provider: "deepgram", model: "nova-3", language: "multi", endpointing: 300 },
   clientMessages: ["transcript", "tool-calls", "status-update", "speech-update"],
   serverMessages: [],
   artifactPlan: { recordingEnabled: false },
@@ -28,7 +30,6 @@ export function staffAssistant(c: Caller, page: string | null, origin: string) {
     name: "DoorProof assistant",
     firstMessage: c.role === "rider" ? "DoorProof here. Which shipment are you at?" : "DoorProof here. What would you like to know?",
     maxDurationSeconds: OPS_MINUTES * 60,
-    transcriber: { provider: "deepgram", model: "nova-3", language: "multi" },
     model: {
       provider: "openai", model: "gpt-4.1", temperature: 0.2,
       messages: [{ role: "system", content: systemPrompt(c, page) }],
@@ -44,12 +45,11 @@ export function customerAssistant(p: PendingCheck, token: string, origin: string
     name: "DoorProof customer check",
     firstMessage: `Namaste ${p.firstName}, this is Blue Dart's automated assistant, calling about your ${p.item} shipment. ${p.question} You can answer in English or Hindi.`,
     maxDurationSeconds: 180,
-    transcriber: { provider: "deepgram", model: "nova-3", language: "multi" },
     model: {
       provider: "openai", model: "gpt-4.1", temperature: 0.2,
       messages: [{ role: "system", content: [
         `You are Blue Dart's automated assistant on a short voice call with a customer, ${p.firstName}. The rider reports the shipment (${p.item}, ending ${p.awb.slice(-6)}) was ${p.claim === "DELIVERED" ? "delivered" : "not delivered because nobody was available"}.`,
-        `You asked exactly this question: "${p.question}" Find out whether the answer is yes or no. Reply in the language the customer uses, English or Hindi, in one or two short sentences.`,
+        `You asked exactly this question: "${p.question}" Find out whether the answer is yes or no. Reply in the language the customer last used: English, Hindi or Hinglish (the two mixed), in one or two short sentences. Write Hindi words in Devanagari and English words in Latin letters. Keep Hindi simple and everyday.`,
         `When the answer is clear, repeat it back and ask if that is right. Once they agree, call record_answer, tell them the result it returns, thank them and say goodbye. If the customer is unsure, suggest asking others in the household, and do not record anything.`,
         `Never ask for an OTP, payment, card or bank details. Do not promise refunds or delivery times, and do not discuss the rider. Anything else: say a supervisor will follow up.`,
       ].join("\n\n") }],
