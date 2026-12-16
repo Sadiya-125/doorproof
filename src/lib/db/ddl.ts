@@ -48,5 +48,14 @@ export const DDL: string[] = [
  "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"signature_ref\" text",
  "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"submitted_by\" text",
  "ALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"otp_issued_at\" timestamp with time zone",
- "ALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"otp_issue_distance_m\" integer"
+ "ALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"otp_issue_distance_m\" integer",
+ "ALTER TABLE \"shipments\" ALTER COLUMN \"status\" SET DEFAULT 'OUT_FOR_DELIVERY'",
+ "ALTER TABLE \"shipments\" ALTER COLUMN \"otp\" SET DEFAULT ''",
+ "CREATE TABLE IF NOT EXISTS \"customer_locations\" (\n\t\"shipment_id\" text PRIMARY KEY NOT NULL,\n\t\"requested_at\" timestamp with time zone,\n\t\"lat\" double precision,\n\t\"lng\" double precision,\n\t\"accuracy_m\" integer,\n\t\"source\" text,\n\t\"shared_at\" timestamp with time zone\n);",
+ "DO $$ BEGIN ALTER TABLE \"customer_locations\" ADD CONSTRAINT \"customer_locations_shipment_id_shipments_id_fk\" FOREIGN KEY (\"shipment_id\") REFERENCES \"public\".\"shipments\"(\"id\") ON DELETE no action ON UPDATE no action; EXCEPTION WHEN duplicate_object THEN null; END $$;",
+ "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"customer_lat\" double precision",
+ "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"customer_lng\" double precision",
+ "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"customer_distance_m\" integer",
+ // Keep this one last: src/lib/db/index.ts looks for it to decide whether the schema is complete.
+ "ALTER TABLE \"delivery_attempts\" ADD COLUMN IF NOT EXISTS \"customer_location_source\" text"
 ];

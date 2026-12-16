@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Package, ShieldCheck, ShieldAlert, Siren, Gauge, ArrowRight } from "lucide-react";
 import { loadCore, activityByDay } from "@/lib/data";
+import { requirePage } from "@/lib/auth";
+import { matchGeofence } from "@/lib/risk";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { RiskDonut, ActivityChart, RiderChart } from "@/components/charts";
@@ -14,6 +16,7 @@ import { HUBS } from "@/lib/db/seed";
 export const dynamic = "force-dynamic";
 
 export default async function Overview() {
+  await requirePage("/");
   const d = await loadCore();
   const by = (k: string) => d.verifications.filter((v) => v.decision === k).length;
   const verifiedDelivered = d.shipments.filter((s) => s.status === "DELIVERED").length;
@@ -83,7 +86,7 @@ export default async function Overview() {
               const at = attemptById.get(a.attemptId);
               return (
                 <Link key={a.id} href={`/shipments/${a.shipmentId}`} className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-sm hover:bg-slate-50">
-                  <div><div className="font-medium">{a.shipmentId}</div><div className="text-xs text-slate-500">{riderName.get(at?.riderId ?? "")} · {at ? fmtDist(at.distanceM) : ""} · {fmtTime(a.createdAt)}</div></div>
+                  <div><div className="font-medium">{a.shipmentId}</div><div className="text-xs text-slate-500">{riderName.get(at?.riderId ?? "")} · {at ? fmtDist(matchGeofence(at.distanceM, at.customerDistanceM).nearestM) : ""} · {fmtTime(a.createdAt)}</div></div>
                   <div className="flex items-center gap-2"><span className="tabular-nums text-sm font-semibold text-red-600">{a.riskScore}</span><DecisionBadge d={a.decision} /></div>
                 </Link>
               );

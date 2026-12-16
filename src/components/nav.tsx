@@ -3,8 +3,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { RadioTower, Package, Smartphone, Siren, Link2, LineChart, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { canOpen, type Role } from "@/lib/roles";
 
-const items = [
+const ALL = [
   { href: "/", label: "Control Tower", icon: RadioTower },
   { href: "/shipments", label: "Shipments", icon: Package },
   { href: "/rider", label: "Rider App", icon: Smartphone },
@@ -14,8 +15,9 @@ const items = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Nav({ mobile, openExceptions = 0 }: { mobile?: boolean; openExceptions?: number }) {
+export function Nav({ role, mobile, openExceptions = 0 }: { role: Role; mobile?: boolean; openExceptions?: number }) {
   const path = usePathname();
+  const items = ALL.filter((i) => canOpen(role, i.href));
   const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
   if (mobile)
     return (

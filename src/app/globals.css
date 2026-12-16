@@ -71,3 +71,14 @@ body {
 @keyframes dp-caret { 50% { opacity: 0; } }
 .dp-caret { animation: dp-caret 1s step-end infinite; }
 @media (prefers-reduced-motion: reduce) { .dp-stamp, .dp-forge, .dp-caret { animation: none; } }
+
+/* Assistant replies (Markdown) */
+.dp-md > * + * { margin-top: .6rem; }
+.dp-md a { color: var(--bd-blue); text-decoration: underline; text-underline-offset: 2px; }
+.dp-md ul { list-style: disc; padding-left: 1.1rem; }
+.dp-md ol { list-style: decimal; padding-left: 1.2rem; }
+.dp-md li + li { margin-top: .2rem; }
+.dp-md code { font-family: ui-monospace, monospace; font-size: .85em; background: #eef2f7; border-radius: 4px; padding: .1em .3em; overflow-wrap: anywhere; }
+.dp-md table { display: block; overflow-x: auto; font-size: .8rem; }
+.dp-md th, .dp-md td { padding: .3rem .6rem; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.dp-md h1, .dp-md h2, .dp-md h3 { font-weight: 600; }
