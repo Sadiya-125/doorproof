@@ -7,7 +7,7 @@ import { isAction } from "./action-card";
 const LABEL: Record<string, string> = {
   ops_snapshot: "Checked current totals", list_exceptions: "Read the exceptions queue", shipment_brief: "Read the shipment file", rider_risk: "Scored rider risk",
   verify_ledger: "Re-hashed the ledger", query_database: "Queried the database", inspect_schema: "Read the schema", database_health: "Ran a database check", change_database: "Changed the database",
-  resolve_case: "Decided the case", record_customer_answer: "Recorded the answer", send_doorstep_message: "Sent the doorstep message", my_deliveries: "Read open deliveries",
+  resolve_case: "Decided the case", record_customer_answer: "Recorded the answer", send_doorstep_message: "Sent the doorstep message", request_customer_location: "Asked for the customer's location", my_deliveries: "Read open deliveries",
 };
 const VIA_NEON = new Set(["query_database", "inspect_schema", "database_health", "change_database"]);
 export type ToolState = "running" | "done" | "error" | "declined";

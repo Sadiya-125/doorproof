@@ -5,7 +5,9 @@ import { toolsFor, type Caller } from "./tools";
 import { systemPrompt } from "./prompt";
 import type { PendingCheck } from "./confirm";
 
-export const voiceEnabled = () => !!process.env.NEXT_PUBLIC_VAPI_WEB_TOKEN && tokensEnabled();
+/** The placeholder from .env.example counts as "not set". */
+const vapiKey = () => { const k = process.env.NEXT_PUBLIC_VAPI_WEB_TOKEN?.trim(); return k && !/^(your|paste|<)/i.test(k) ? k : null; };
+export const voiceEnabled = () => !!vapiKey() && tokensEnabled();
 const OPS_MINUTES = 10;
 
 // Vapi calls our tools from its own servers, so it needs a public address. The signed token tells us whose call it is.

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Layers, Search, Loader2 } from "lucide-react";
+import { haversineM } from "@/lib/geo";
+import { fmtMetres, GEOFENCE_M, matchGeofence } from "@/lib/risk";
 
 const MAPTILER = process.env.NEXT_PUBLIC_MAPTILER_KEY;
 const LOCATIONIQ = process.env.NEXT_PUBLIC_LOCATIONIQ_API_KEY;
@@ -154,18 +156,21 @@ export function MapView({ points, circles = [], lines = [], center, height = 260
 const DECISION_COLOR: Record<string, string> = { GREEN: "#33a44c", AMBER: "#f59e0b", RED: "#dc2626" };
 export const decisionColor = (d: string | null | undefined) => DECISION_COLOR[d ?? ""] ?? "#94a3b8";
 
-/** Piecewise radial scale so 150 m and 2 km both stay readable on one radar. */
+/** Piecewise radial scale so the geofence and 2 km both stay readable on one radar. */
 function radarR(m: number) {
-  if (m <= 150) return (m / 150) * 34;
-  if (m <= 500) return 34 + ((m - 150) / 350) * 22;
+  if (m <= GEOFENCE_M) return (m / GEOFENCE_M) * 34;
+  if (m <= 500) return 34 + ((m - GEOFENCE_M) / (500 - GEOFENCE_M)) * 22;
   if (m <= 1000) return 56 + ((m - 500) / 500) * 16;
   return Math.min(92, 72 + ((m - 1000) / 2000) * 20);
 }
 
-/** Doorstep radar: where the rider stood relative to the consignee's geofence. */
-export function DoorRadar({ dest, rider, decision, size = 220 }: { dest: { lat: number; lng: number }; rider: { lat: number; lng: number } | null; decision?: string | null; size?: number }) {
-  let x = 100, y = 100, dist = 0;
+/** Doorstep radar, centred on the target that counts: the address, or the customer when the rider is closer to them. */
+export function DoorRadar({ address, customer, rider, decision, size = 220 }: { address: { lat: number; lng: number }; customer?: { lat: number; lng: number } | null; rider: { lat: number; lng: number } | null; decision?: string | null; size?: number }) {
+  let x = 100, y = 100, dist = 0, inside = false, who = "the address";
   if (rider) {
+    const f = matchGeofence(haversineM(rider.lat, rider.lng, address.lat, address.lng), customer ? haversineM(rider.lat, rider.lng, customer.lat, customer.lng) : null);
+    const dest = f.nearest === "customer" ? customer! : address;
+    inside = f.by !== null; if (f.nearest === "customer") who = "the customer";
     const dy = (rider.lat - dest.lat) * 111320;
     const dx = (rider.lng - dest.lng) * 111320 * Math.cos((dest.lat * Math.PI) / 180);
     dist = Math.round(Math.hypot(dx, dy));
@@ -173,10 +178,9 @@ export function DoorRadar({ dest, rider, decision, size = 220 }: { dest: { lat: 
     x = 100 + r * Math.cos(a); y = 100 - r * Math.sin(a);
   }
   const col = decision ? decisionColor(decision) : "#065dac";
-  const inside = rider && dist <= 150;
   return (
     <figure className="flex flex-col items-center">
-      <svg viewBox="0 0 200 200" width={size} height={size} role="img" aria-label={rider ? `Rider ${dist} metres from the address; geofence is 150 metres` : "Doorstep radar, no location yet"}>
+      <svg viewBox="0 0 200 200" width={size} height={size} role="img" aria-label={rider ? `Rider ${dist} metres from ${who}; the limit is ${GEOFENCE_M} metres` : "Doorstep radar, no location yet"}>
         <defs>
           <radialGradient id="dp-bg" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#0a4f93" /><stop offset="100%" stopColor="#032e56" /></radialGradient>
           <linearGradient id="dp-sw" x1="0" x2="1"><stop offset="0%" stopColor="#ffffff" stopOpacity="0" /><stop offset="100%" stopColor="#ffffff" stopOpacity=".28" /></linearGradient>
@@ -186,7 +190,7 @@ export function DoorRadar({ dest, rider, decision, size = 220 }: { dest: { lat: 
         <circle cx="100" cy="100" r="34" fill="#33a44c" fillOpacity=".22" stroke="#33a44c" strokeWidth="1.5" />
         <line x1="100" y1="6" x2="100" y2="194" stroke="#ffffff" strokeOpacity=".08" /><line x1="6" y1="100" x2="194" y2="100" stroke="#ffffff" strokeOpacity=".08" />
         <g className="dp-sweep"><path d="M100 100 L196 100 A96 96 0 0 0 167.9 32.1 Z" fill="url(#dp-sw)" /></g>
-        <text x="100" y="62" textAnchor="middle" fontSize="7" fill="#d3eed8">150 m geofence</text>
+        <text x="100" y="62" textAnchor="middle" fontSize="7" fill="#d3eed8">{GEOFENCE_M} m</text>
         <text x="100" y="42" textAnchor="middle" fontSize="6" fill="#ffffff" fillOpacity=".5">500 m</text>
         <text x="100" y="26" textAnchor="middle" fontSize="6" fill="#ffffff" fillOpacity=".5">1 km</text>
         <text x="100" y="12" textAnchor="middle" fontSize="6" fill="#ffffff" fillOpacity=".5">3 km</text>
@@ -198,7 +202,7 @@ export function DoorRadar({ dest, rider, decision, size = 220 }: { dest: { lat: 
         </> : null}
       </svg>
       <figcaption className="mt-1 text-center text-xs text-slate-600">
-        {rider ? <><span className={`font-semibold ${inside ? "text-emerald-700" : "text-red-600"}`}>{dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${dist} m`}</span> from the door, {inside ? "inside" : "outside"} the geofence</> : "Set the rider location to see it on the radar"}
+        {rider ? <><span className={`font-semibold ${inside ? "text-emerald-700" : "text-red-600"}`}>{fmtMetres(dist)}</span> from {who}, {inside ? "in range" : "out of range"}</> : "Set the rider location to see it on the radar"}
       </figcaption>
     </figure>
   );

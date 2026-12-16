@@ -7,7 +7,7 @@ import { ChatPanel } from "./chat-panel";
 import { VoicePanel } from "./voice-panel";
 
 function prompts(path: string, role: string): string[] {
-  if (role === "rider") return ["Which deliveries are still open?", "What proof do I need for an Undelivered status?", "Is anything blocking shipment 1045?"];
+  if (role === "rider") return ["Which deliveries are still open?", "The customer is not at home, can I meet them?", "Is anything blocking shipment 1045?"];
   if (/^\/(shipments|investigations)\/./.test(path)) return ["Summarise this case and the strongest evidence", "Has this rider done this before?", "Send the rider back for fresh proof"];
   if (path.startsWith("/insights")) return ["Which rider needs attention first, and why?", "Compare RED rates by hub", "Which customers dispute most often?"];
   if (path.startsWith("/trusttrace")) return ["Has any ledger record been altered?", "Who made the last five supervisor decisions?", "How many ledger events were recorded each day?"];

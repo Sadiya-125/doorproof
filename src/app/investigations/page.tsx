@@ -3,7 +3,8 @@ import { MessageCircle, Siren, Archive, ArrowRight } from "lucide-react";
 import { loadCore } from "@/lib/data";
 import { loadActorNames } from "@/lib/actors";
 import { actorName } from "@/lib/actor-name";
-import { getSession } from "@/lib/auth";
+import { requirePage } from "@/lib/auth";
+import { matchGeofence } from "@/lib/risk";
 import { twilioMode } from "@/lib/comm";
 import { testRecipient } from "@/lib/twilio";
 import { PageHeader } from "@/components/page-header";
@@ -18,15 +19,16 @@ export const dynamic = "force-dynamic";
 type Att = Awaited<ReturnType<typeof loadCore>>["attempts"][number];
 function evidence(a?: Att) {
   if (!a) return "";
-  const parts = [fmtDist(a.distanceM)];
+  const f = matchGeofence(a.distanceM, a.customerDistanceM);
+  const parts = [`${fmtDist(f.nearestM)} from ${f.nearest === "customer" ? "the customer" : "the address"}`];
   if (a.claimedStatus === "UNDELIVERED") parts.push(a.callId ? "doorstep WhatsApp sent" : "customer never contacted", a.undeliveredReason ?? "");
   else parts.push(`OTP ${a.otpValid ? "ok" : a.otpProvided ? "wrong" : "missing"}`, a.proofType ? a.proofType.replace("+", " and ") : "no proof");
   return parts.filter(Boolean).join(" · ");
 }
 
 export default async function Exceptions() {
-  const [d, session, names] = await Promise.all([loadCore(), getSession(), loadActorNames()]);
-  const canAct = session?.role === "admin" || session?.role === "supervisor";
+  await requirePage("/investigations");
+  const [d, names] = await Promise.all([loadCore(), loadActorNames()]);
   const ship = new Map(d.shipments.map((s) => [s.id, s]));
   const cust = new Map(d.customers.map((c) => [c.id, c]));
   const rider = new Map(d.riders.map((r) => [r.id, r.name]));
@@ -79,7 +81,7 @@ export default async function Exceptions() {
                   <div className="flex items-center gap-2"><Link href={`/shipments/${v.shipmentId}`} className="font-medium hover:underline">{v.shipmentId}</Link><ClaimBadge c={a?.claimedStatus ?? "DELIVERED"} /><DecisionBadge d={v.decision} /></div>
                   <div className="text-xs text-slate-500">{c?.name} · {evidence(a)} · asked {fmtTime(v.createdAt)}</div>
                 </div>
-                {canAct ? <CustomerReply id={v.id} live={twilioMode === "live"} /> : <span className="text-xs text-slate-500">Supervisor role required</span>}
+                <CustomerReply id={v.id} live={twilioMode === "live"} />
               </div>
             );
           })}

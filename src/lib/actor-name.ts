@@ -3,6 +3,7 @@ const FIXED: Record<string, string> = {
   "customer:whatsapp": "Customer, by WhatsApp reply",
   "customer:voice": "Customer, to the voice assistant",
   "customer:link": "Customer, through the confirmation link",
+  "customer:share": "Customer, through the location link",
   "supervisor:hub": "Hub supervisor",
   "local:admin": "Administrator (local mode)",
   "local:supervisor": "Supervisor (local mode)",

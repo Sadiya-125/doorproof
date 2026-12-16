@@ -50,7 +50,7 @@ export function VoicePanel({ page, examples, ready }: { page: string; examples: 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {v.lines.length ? <Transcript lines={v.lines} /> : !live ? (
           <div className="space-y-2 text-sm text-slate-600">
-            <p>{ready ? "Talk to DoorProof hands-free, in English or Hindi. Changes appear here for you to confirm." : "Voice is not connected in this deployment."}</p>
+            <p>{ready ? "Talk to DoorProof hands-free, in English or Hindi. Changes appear here for you to confirm." : "Voice is not connected yet. An administrator needs to add the Vapi public key (NEXT_PUBLIC_VAPI_WEB_TOKEN) and redeploy."}</p>
             {ready ? <ul className="space-y-1 text-slate-500">{examples.map((e) => <li key={e}>“{e}”</li>)}</ul> : null}
           </div>
         ) : null}

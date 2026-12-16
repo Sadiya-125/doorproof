@@ -79,7 +79,8 @@ export function TrustTraceView({ events, initial, filter, isAdmin, names }: { ev
               {selected.shipmentId ? <Link href={`/shipments/${selected.shipmentId}`} className="text-sm font-medium text-blue-700 hover:underline">Open shipment {selected.shipmentId}</Link> : null}
               <dl className="grid grid-cols-2 gap-2 text-sm">
                 {"riderId" in selected.payload ? <Field k="Rider" v={names[`rider:${selected.payload.riderId}`] ?? String(selected.payload.riderId)} /> : null}
-                {"distanceM" in selected.payload ? <Field k="Distance from destination" v={fmtDist(Number(selected.payload.distanceM))} /> : null}
+                {"distanceM" in selected.payload ? <Field k="Distance from address" v={fmtDist(Number(selected.payload.distanceM))} /> : null}
+                {(() => { const m = (selected.payload.geofence as { customerDistanceM?: number | null } | undefined)?.customerDistanceM ?? selected.payload.customerDistanceM; return typeof m === "number" ? <Field k="Distance from customer" v={fmtDist(m)} /> : null; })()}
                 {"otpResult" in selected.payload ? <Field k="OTP result" v={String(selected.payload.otpResult)} /> : null}
                 {"riskScore" in selected.payload ? <Field k="Risk score" v={String(selected.payload.riskScore)} /> : null}
                 {"proofType" in selected.payload ? <Field k="Proof captured" v={String(selected.payload.proofType ?? "none").replace("+", " and ")} /> : null}

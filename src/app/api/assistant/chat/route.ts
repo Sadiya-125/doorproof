@@ -7,7 +7,8 @@ import { chatEnabled, chatModel } from "@/lib/assistant/model";
 import { systemPrompt } from "@/lib/assistant/prompt";
 import { clip, toolsFor } from "@/lib/assistant/tools";
 
-export const maxDuration = 60;
+// Gemini can be slow when it is busy, and an answer may take several steps.
+export const maxDuration = 300;
 
 // Only user and assistant turns are accepted: instructions always come from the server.
 const Body = z.object({

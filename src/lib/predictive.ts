@@ -1,5 +1,6 @@
 import type { Core } from "./data";
 import { istHour } from "./ids";
+import { matchGeofence } from "./risk";
 
 export interface Factor { label: string; points: number; max: number; detail: string }
 export interface RiderRisk { id: string; name: string; hub: string; score: number; band: "LOW" | "ELEVATED" | "HIGH"; factors: Factor[]; attempts: number }
@@ -12,7 +13,7 @@ export function riderRisk(d: Core): RiderRisk[] {
   return d.riders.map((r) => {
     const atts = d.attempts.filter((a) => a.riderId === r.id).sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
     const nonGreen = atts.filter((a) => dec.get(a.id) !== "GREEN").length;
-    const deviated = atts.filter((a) => a.distanceM > 500).length;
+    const deviated = atts.filter((a) => matchGeofence(a.distanceM, a.customerDistanceM).nearestM > 500).length;
     const late = atts.filter((a) => { const h = istHour(new Date(a.createdAt)); return h >= 22 || h < 6; }).length;
     let bursts = 0;
     for (let i = 1; i < atts.length; i++) if (+new Date(atts[i].createdAt) - +new Date(atts[i - 1].createdAt) < 120_000) bursts++;
@@ -23,7 +24,7 @@ export function riderRisk(d: Core): RiderRisk[] {
     const share = atts.length ? deviated / atts.length : 0;
     const factors: Factor[] = [
       { label: "Repeated failed or unverified attempts", points: Math.min(25, nonGreen * 5), max: 25, detail: `${nonGreen} of ${atts.length} attempts were not GREEN` },
-      { label: "Route deviation at submission", points: Math.round(25 * share), max: 25, detail: `${deviated} submissions more than 500 m from the address (${Math.round(share * 100)}%)` },
+      { label: "Route deviation at submission", points: Math.round(25 * share), max: 25, detail: `${deviated} submissions more than 500 m from the address and the customer (${Math.round(share * 100)}%)` },
       { label: "Undelivered without contact", points: Math.min(15, undelNoCall * 8), max: 15, detail: `${undelNoCall} of ${undel.length} Undelivered statuses had no doorstep WhatsApp` },
       { label: "Suspicious delivery timing", points: Math.min(15, late * 5), max: 15, detail: `${late} submissions between 22:00 and 06:00 IST` },
       { label: "Unusual submission bursts", points: Math.min(10, bursts * 5), max: 10, detail: `${bursts} statuses submitted under 2 minutes apart` },
