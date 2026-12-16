@@ -16,6 +16,12 @@
 - Complaint Shield impact panel on the Control Tower.
 - Blue Dart colours; navigation cut to 7 items (Verification merged into Exceptions, Predictive renamed Insights, old URLs redirect).
 
+## v3: assistant
+- Chat (Gemini through the AI SDK) and voice (Vapi) on every page, sharing one role-aware tool registry.
+- Neon MCP for queries, schema, diagnostics and confirmed data changes, limited by two Postgres roles.
+- Signed confirmations for every change; database changes recorded in TrustTrace.
+- Customer voice check linked from the AMBER WhatsApp message.
+
 ## Next
 - Connect Neon (`DATABASE_URL`) for durable multi-instance persistence.
 - Real device geolocation in a native rider app (kept simulated here).

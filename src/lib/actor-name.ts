@@ -1,6 +1,8 @@
 /** Turns a stored actor id into a readable name. Safe for client components. */
 const FIXED: Record<string, string> = {
   "customer:whatsapp": "Customer, by WhatsApp reply",
+  "customer:voice": "Customer, to the voice assistant",
+  "customer:link": "Customer, through the confirmation link",
   "supervisor:hub": "Hub supervisor",
   "local:admin": "Administrator (local mode)",
   "local:supervisor": "Supervisor (local mode)",
