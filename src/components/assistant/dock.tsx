@@ -37,12 +37,12 @@ export function AssistantDock({ role, chatReady, voiceReady }: { role: string; c
 
   return (
     <>
-      <button ref={launcher} type="button" onClick={() => setOpen(true)} className={cn("fixed bottom-4 right-4 z-40 flex h-11 cursor-pointer items-center gap-2 rounded-full bg-blue-600 px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 print:hidden", open && "invisible")}>
+      <button ref={launcher} type="button" onClick={() => setOpen(true)} className={cn("fixed bottom-[calc(var(--made-by-h)+1rem)] right-4 z-40 flex h-11 cursor-pointer items-center gap-2 rounded-full bg-blue-600 px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 print:hidden", open && "invisible")}>
         <MessageSquareText className="size-4" />Ask DoorProof
       </button>
       {/* Kept mounted while closed, so a conversation or a live call survives closing the panel. */}
       <div ref={panel} tabIndex={-1} role="dialog" aria-label="DoorProof assistant"
-        className={cn("fixed inset-x-0 bottom-0 z-50 h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:h-[min(640px,calc(100dvh-2rem))] sm:w-[420px] sm:rounded-2xl", open ? "flex" : "hidden")}>
+        className={cn("fixed inset-x-0 bottom-[var(--made-by-h)] z-50 h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none sm:inset-x-auto sm:bottom-[calc(var(--made-by-h)+1rem)] sm:right-4 sm:h-[min(640px,calc(100dvh-var(--made-by-h)-2rem))] sm:w-[420px] sm:rounded-2xl", open ? "flex" : "hidden")}>
         <div className="flex items-center border-b border-slate-200 px-3 py-2.5">
           <div role="tablist" aria-label="Assistant mode" className="flex rounded-lg bg-slate-100 p-0.5">
             {TABS.map(([id, label, Icon]) => (

@@ -15,7 +15,7 @@ import { voiceEnabled } from "@/lib/assistant/voice";
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   // Signed out, or no role chosen yet: sign-in, the role picker and customer links render without the app chrome or data.
-  if (!session) return <main className="grid min-h-screen place-items-center bg-gradient-to-br from-blue-900 to-blue-700 p-6">{children}</main>;
+  if (!session) return <main className="grid min-h-[calc(100dvh-var(--made-by-h))] place-items-center bg-gradient-to-br from-blue-900 to-blue-700 p-6">{children}</main>;
   const db = await getDb();
   const [[{ inv }], [{ ver }]] = await Promise.all([
     db.select({ inv: count() }).from(investigations).where(inArray(investigations.status, ["OPEN", "REVERIFY_REQUESTED"])),
@@ -28,8 +28,8 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     userButton = <UserButton />;
   }
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-gradient-to-b from-blue-900 to-blue-950 text-blue-100 md:flex">
+    <div className="flex min-h-[calc(100dvh-var(--made-by-h))]">
+      <aside className="sticky top-0 hidden h-[calc(100dvh-var(--made-by-h))] w-60 shrink-0 flex-col bg-gradient-to-b from-blue-900 to-blue-950 text-blue-100 md:flex">
         <Link href={homeFor(session.role)} className="flex items-center gap-2.5 px-5 py-5">
           <span className="grid size-8 place-items-center rounded-lg bg-emerald-500 text-white"><ShieldCheck className="size-5" /></span>
           <span>

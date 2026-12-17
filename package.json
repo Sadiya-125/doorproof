@@ -2,6 +2,8 @@
   "name": "doorproof",
   "version": "0.1.0",
   "private": true,
+  "author": "Sadiya Maheen Siddiqui",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

@@ -1,0 +1,38 @@
+DoorProof - Proprietary License
+Copyright (c) 2026 Sadiya Maheen Siddiqui. All rights reserved.
+
+1. Ownership. DoorProof, including its source code, design, text, graphics and
+   documentation (the "Work"), belongs to Sadiya Maheen Siddiqui (the "Owner").
+   The Work is made available to view. It is not open source, and it is not sold
+   or transferred.
+
+2. What you may do. You may read the Work in its official repository and use the
+   official website. Organisers and judges of the hackathon to which the Owner
+   submits the Work may also run, test and demonstrate it to evaluate that
+   submission. Nothing here reduces rights the Owner gives the organisers under
+   the official event rules, or rights the law or GitHub's Terms of Service give
+   you.
+
+3. What you may not do without the Owner's prior written permission:
+   a. copy, modify, publish, distribute, host, sell, sublicense or create
+      derivative works from the Work, in whole or in part;
+   b. present the Work, or anything derived from it, as your own, including in a
+      competition, portfolio, course, publication or product;
+   c. remove, hide or change any copyright, licence or authorship notice,
+      including the "Made with love by Sadiya Maheen Siddiqui" line in the
+      interface;
+   d. use the Work to train or fine-tune a machine-learning model.
+
+4. Third-party material. Open-source packages, fonts, map data and generated
+   framework files keep their own licences. "Blue Dart" and its brand belong to
+   their owner. They are used here only to describe the project's purpose, and no
+   ownership of them is claimed.
+
+5. Ending of permission. Any permission given here ends automatically if you
+   break these terms. You must then delete every copy you hold.
+
+6. No warranty. The Work is provided "as is", without warranty of any kind. To
+   the extent the law allows, the Owner is not liable for any claim, damage or
+   loss arising from the Work or its use.
+
+Permission requests: open an issue at https://github.com/Sadiya-125/doorproof

@@ -126,3 +126,9 @@ Blue Dart blue `#065DAC` and green `#33A44C` (from public logo colour references
 - Without Clerk keys there is no sign-in; the role switcher is not authentication.
 - The embedded database is per server instance and resets on cold start; use Neon for real persistence.
 - The Complaint Shield projection multiplies the problem statement's figures by an assumed catch rate. It is not a measured result.
+
+## License
+
+Copyright © 2026 Sadiya Maheen Siddiqui. All rights reserved.
+
+The code is public so it can be viewed and judged. It is not open source: copying, reusing or presenting it as your own needs written permission. See [LICENSE](LICENSE).
