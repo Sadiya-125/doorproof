@@ -129,6 +129,6 @@ Blue Dart blue `#065DAC` and green `#33A44C` (from public logo colour references
 
 ## License
 
-Copyright © 2026 Sadiya Maheen Siddiqui. All rights reserved.
+Copyright © 2026 Team Madagascar. All rights reserved.
 
 The code is public so it can be viewed and judged. It is not open source: copying, reusing or presenting it as your own needs written permission. See [LICENSE](LICENSE).

@@ -11,9 +11,9 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "DoorProof | Delivery trust and verification",
   description: "Every delivery status gets checked at the door, before it's saved.",
-  authors: [{ name: "Sadiya Maheen Siddiqui", url: "https://github.com/Sadiya-125" }],
-  creator: "Sadiya Maheen Siddiqui",
-  other: { copyright: "© 2026 Sadiya Maheen Siddiqui. All rights reserved." },
+  authors: [{ name: "Team Madagascar", url: "https://github.com/Sadiya-125" }],
+  creator: "Team Madagascar",
+  other: { copyright: "© 2026 Team Madagascar. All rights reserved." },
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
